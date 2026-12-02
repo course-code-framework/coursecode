@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-02
+
 ### Fixed
 - **`coursecode login` after Deny:** The browser sign-in fallback (used when Cloud has no device-code login) now stops as soon as you click Deny and says so, instead of waiting until the login times out.
 
