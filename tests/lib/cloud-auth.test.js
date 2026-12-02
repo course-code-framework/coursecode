@@ -110,6 +110,36 @@ describe('cloud auth and binding regression guards', () => {
     expect(stdoutSpy).toHaveBeenCalled();
   });
 
+  it('legacy login stops polling as soon as the user clicks Deny', async () => {
+    vi.resetModules();
+    mockOsHome(tempHome);
+    vi.doMock('child_process', async () => {
+      const actual = await vi.importActual('child_process');
+      const execFile = vi.fn(() => ({ on: vi.fn() }));
+      return { ...actual, default: { ...actual.default, execFile }, execFile };
+    });
+
+    const fetchMock = mockCloudFetchSequence([
+      // No device-code endpoint → legacy nonce flow
+      { ok: false, status: 404, body: { error: 'Not found' } },
+      { ok: true, status: 200, body: { ok: true } },
+      { ok: false, status: 400, body: { error: 'Denied' } },
+    ]);
+
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation((code) => {
+      throw new Error(`process.exit(${code})`);
+    });
+
+    const cloud = await import('../../lib/cloud.js');
+    await expect(cloud.login()).rejects.toThrow('process.exit(1)');
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(errorSpy.mock.calls.flat().join(' ')).toContain('denied in the browser');
+    expect(fs.existsSync(path.join(tempHome, '.coursecode', 'credentials.json'))).toBe(false);
+  }, 10_000);
+
   it('status resolves slug from local project config and keeps org query behavior', async () => {
     fs.mkdirSync(path.join(tempProject, '.coursecode'), { recursive: true });
     fs.writeFileSync(
