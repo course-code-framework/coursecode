@@ -8,7 +8,7 @@ Start from a topic or from your own PDFs, Word documents, and PowerPoint decks. 
 
 ## View the demo
 
-- [View the live CourseCode demo course](https://preview.coursecodecloud.com/preview/coursecode-demo/nTfJU2qvp23P0mguxrrGFZr4FlXfM03N)
+- [View the live CourseCode demo course](https://preview.coursecodecontent.com/preview/coursecode-demo/nTfJU2qvp23P0mguxrrGFZr4FlXfM03N)
 
 ## CourseCode ecosystem
 
