@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ZipArchive } from 'archiver';
+import { resolveNpmCommand } from '../lib/npm-command.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outputRoot = path.join(root, 'artifacts', 'codex-plugin');
@@ -16,7 +17,8 @@ if (manifest.version !== pkg.version) throw new Error('Keep the Codex plugin and
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'coursecode-plugin-pack-'));
 
 function run(command, args, cwd = root) {
-    const result = spawnSync(command, args, { cwd, encoding: 'utf8', shell: process.platform === 'win32' && command === 'npm', maxBuffer: 10 * 1024 * 1024 });
+    const target = command === 'npm' ? resolveNpmCommand('npm', args) : { command, args, options: {} };
+    const result = spawnSync(target.command, target.args, { cwd, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024, ...target.options });
     if (result.status !== 0) throw new Error(`${command} failed: ${result.stderr || result.stdout}`);
     return result.stdout;
 }

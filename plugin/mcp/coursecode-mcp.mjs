@@ -18,7 +18,9 @@
  * FALLBACK_VERSION must match package.json and both plugin manifests
  * (tests/lib/claude-plugin.test.js checks this). Spawning node/npx from here
  * rather than from the MCP config keeps the plugin working on Windows, where npx
- * is a .cmd shim. The minimum Node.js version in main() must match package.json
+ * is a .cmd shim. On Windows, npx starts through cmd.exe with its arguments
+ * quoted here, rather than with `shell: true`, which Node 24 deprecates when
+ * given an args array (DEP0190). The minimum Node.js version in main() must match package.json
  * engines and hooks/check-node.cmd (tests/lib/plugin-manifests.test.js checks this).
  */
 import { spawn } from 'node:child_process';
@@ -58,9 +60,15 @@ export function resolveLaunch({ cwd = process.cwd(), env = process.env, pluginRo
 
     if (cli) return { command: process.execPath, args: [cli, ...args], cwd: projectRoot, shell: false };
     const npxArgs = ['-y', `coursecode@${FALLBACK_VERSION}`, ...args];
-    return platform === 'win32'
-        ? { command: 'npx', args: npxArgs.map(quoteForCmd), cwd: projectRoot, shell: true }
-        : { command: 'npx', args: npxArgs, cwd: projectRoot, shell: false };
+    if (platform !== 'win32') return { command: 'npx', args: npxArgs, cwd: projectRoot, shell: false };
+    // What Node does for `shell: true`, but with each argument quoted
+    return {
+        command: env.ComSpec || env.COMSPEC || 'cmd.exe',
+        args: ['/d', '/s', '/c', `"${['npx', ...npxArgs].map(quoteForCmd).join(' ')}"`],
+        cwd: projectRoot,
+        shell: false,
+        windowsVerbatimArguments: true
+    };
 }
 
 function main() {
@@ -83,7 +91,8 @@ function main() {
         cwd: target.cwd,
         env: { ...process.env, COURSECODE_PLUGIN: '1' },
         stdio: 'inherit',
-        shell: target.shell
+        shell: target.shell,
+        windowsVerbatimArguments: target.windowsVerbatimArguments
     });
     child.on('error', (error) => {
         console.error(`[coursecode] Failed to start CourseCode: ${error.message}`);
