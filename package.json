@@ -60,6 +60,7 @@
     "lint:fix": "eslint . --fix",
     "smoke:responsive": "node scripts/responsive-visual-smoke.mjs",
     "smoke:packed-create": "node scripts/smoke-packed-create.mjs",
+    "smoke:npm-spawn": "node scripts/smoke-npm-spawn.mjs",
     "build": "npx vite build --config vite.framework-dev.config.js",
     "build:dev": "npx vite build --config vite.framework-dev.config.js",
     "build:scorm2004": "LMS_FORMAT=scorm2004 npx vite build --config vite.framework-dev.config.js",
