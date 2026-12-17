@@ -429,6 +429,7 @@ The preview simulates a real LMS:
 - Progress is saved (refresh the page and you'll be where you left off)
 - Use **Reset Course** to start fresh
 - Toggle **Skip Gating** to bypass navigation locks during testing
+- Run `coursecode preview --learner-preview` to check the course as a learner meets it: slide locks and activity requirements are enforced even with the editing tools open, and Skip Gating is locked off
 
 ---
 
@@ -458,7 +459,7 @@ These are practice activities that engage learners:
 | Sequencing | Arrange items in order |
 | Hotspot | Click correct areas on an image |
 
-Interactions give immediate feedback and don't affect the learner's score unless they're part of an assessment.
+Interactions give immediate feedback and don't affect the learner's score unless they're part of an assessment. You can replace the built-in "correct" and "incorrect" messages with your own.
 
 ### Assessments
 
@@ -466,6 +467,7 @@ Assessments are graded quizzes that determine whether learners pass:
 
 - Questions can be randomized
 - Learners can retry (if you allow it)
+- The results screen can explain each question (optional; it never reveals an answer you've chosen to hide)
 - Scores are reported to your LMS
 - Can be linked to learning objectives
 
@@ -528,9 +530,12 @@ Edit `course/theme.css` to match your organization's brand:
 - Change primary and accent colors
 - Set custom fonts
 - Adjust spacing and sizing
-- Add your logo
+
+Set each brand color once (for example `--brand-blue: #003b71;`). Dark mode automatically uses a lighter version of your blue, orange, and charcoal that stays readable on dark backgrounds. If you want an exact dark-mode color, add it as `--brand-blue-dark-mode`.
 
 Your AI assistant can help. Describe the look you want and share `theme.css`.
+
+To add your logo, put the file in `course/assets/images/` and set `branding.logo` in `course-config.js` to `assets/images/your-logo.svg` (the older `./course/assets/images/your-logo.svg` form also works). SVG works best because it scales cleanly. If the path is wrong or the file is missing, the linter tells you, and the course still shows its title without a logo.
 
 ### Navigation and Flow
 
@@ -769,7 +774,7 @@ export const customIcons = {
 ```css
 /* course/theme.css */
 :root {
-  --palette-blue: #0066cc; /* primary brand color */
+  --brand-blue: #0066cc; /* primary brand color (dark mode adapts it) */
 }
 
 .my-banner { border: 1px solid var(--border-default); border-radius: var(--radius-md); }

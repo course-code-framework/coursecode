@@ -52,6 +52,44 @@ export function formatScoreForDisplay(scorePercentage, passingScore) {
 }
 
 /**
+ * Returns the explanation to show for one question on the results screen,
+ * or null when none should be shown.
+ *
+ * Explanations are opt-in (`resultsDisplay.showExplanations: true`) and only
+ * appear in the per-question list (`resultsDisplay.showQuestions`). They
+ * never reveal more than the answer settings already do: a question the
+ * learner got wrong shows its explanation only when
+ * `resultsDisplay.showIncorrectAnswers` is also true, so an author who hides
+ * answers to protect retakes doesn't leak them through explanations.
+ *
+ * Text comes from the question's `explanation` string, or else its
+ * `feedback.correct` / `feedback.incorrect` message for the learner's
+ * outcome. The caller must render it as escaped text.
+ * @param {object} question - Question config
+ * @param {boolean} isCorrect - Whether the learner answered correctly
+ * @param {object} [resultsDisplay] - Assessment resultsDisplay settings
+ * @returns {string|null}
+ */
+export function resolveResultExplanation(question, isCorrect, resultsDisplay = {}) {
+    if (!resultsDisplay || resultsDisplay.showExplanations !== true || !resultsDisplay.showQuestions) {
+        return null;
+    }
+    if (!isCorrect && !resultsDisplay.showIncorrectAnswers) {
+        return null;
+    }
+
+    const isText = value => typeof value === 'string' && value.trim() !== '';
+    if (isText(question?.explanation)) {
+        return question.explanation;
+    }
+    const feedback = question?.feedback;
+    const outcomeMessage = feedback && typeof feedback === 'object'
+        ? feedback[isCorrect ? 'correct' : 'incorrect']
+        : undefined;
+    return isText(outcomeMessage) ? outcomeMessage : null;
+}
+
+/**
  * Returns the configured remedial slide IDs (supports legacy remedialSlideId).
  * @param {object} settings
  * @returns {string[]}

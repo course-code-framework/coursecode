@@ -330,7 +330,7 @@
 
 .icon-bg-secondary-solid {
   background-color: var(--color-secondary);
-  color: var(--color-gray-900);
+  color: var(--color-on-secondary);
 }
 
 .icon-bg-accent-solid {

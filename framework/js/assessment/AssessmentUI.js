@@ -11,7 +11,8 @@ import { createViewManager } from '../utilities/view-manager.js';
 import { iconManager } from '../utilities/icons.js';
 import * as Modal from '../components/ui-components/modal.js';
 import { logger } from '../utilities/logger.js';
-import { formatScoreForDisplay } from './assessment-results.js';
+import { escapeHTML } from '../utilities/utilities.js';
+import { formatScoreForDisplay, resolveResultExplanation } from './assessment-results.js';
 
 /**
  * Shows a modal when there are unanswered questions and submission is attempted.
@@ -343,6 +344,12 @@ export function createAssessmentUI(config, stateManager, questionInstances) {
                 if (shouldShowCorrect) {
                     const correctAnswer = metadata.getCorrectAnswer(qConfig);
                     responseHtml += `<div class="mt-2 p-3 bg-green-50 rounded"><p class="text-xs font-bold text-success uppercase mb-2 mt-0">Correct Answer</p><div class="text-sm">${metadata.formatCorrectAnswer(qConfig, correctAnswer)}</div></div>`;
+                }
+
+                // Optional author explanation (opt-in; plain text, never parsed as HTML)
+                const explanation = resolveResultExplanation(qConfig, isCorrect, resultsDisplay);
+                if (explanation) {
+                    responseHtml += `<div class="mt-2 p-3 bg-gray-50 rounded" data-testid="assessment-result-explanation-${index}"><p class="text-xs font-bold text-muted uppercase mb-2 mt-0">Explanation</p><p class="text-sm m-0">${escapeHTML(explanation)}</p></div>`;
                 }
 
                 return `

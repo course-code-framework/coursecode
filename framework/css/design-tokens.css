@@ -6,30 +6,44 @@
    of these values in `../course/theme.css` to brand an individual
    course without modifying framework files.
 
+   COLOR INPUTS vs RESOLVED TOKENS
+   Courses set brand colors once, as INPUTS on :root in theme.css:
+     --brand-<name>              both modes (light uses it as written; dark
+                                 derives a readable counterpart for blue,
+                                 charcoal and orange)
+     --brand-<name>-light-mode   optional exact light-mode value
+     --brand-<name>-dark-mode    optional exact dark-mode value
+   The framework never sets --brand-* itself; it only reads them here to
+   resolve --palette-<name>, which everything else reads. A course's legacy
+   `:root { --palette-<name>: ... }` is mapped to --brand-<name> at build time
+   (lib/theme-css.js), so it also seeds the dark counterpart.
+
    ========================================================================= */
 
 :root {
 
   /* ========================================================================
-     PALETTE - Core Brand Colors
+     PALETTE - Core Brand Colors (resolved, light mode)
      ========================================================================
 
-     These 5 colors form the foundation of the entire color system.
-     Change these to rebrand the framework. All other colors derive from these.
+     These colors form the foundation of the entire color system. All other
+     colors derive from them. Each one resolves from the course's inputs,
+     falling back to the framework default (the last value in each line).
+     Read --palette-* in CSS; set --brand-* in theme.css.
 
      ======================================================================== */
 
-  --palette-white: #ffffff;          /* White */
-  --palette-black: #000000;          /* Black */
-  --palette-gray: #808080;           /* Gray */
-  --palette-charcoal: #23272e;       /* Charcoal (premium neutral ink) */
-  --palette-blue: #14213d;           /* Prussian Blue */
-  --palette-blue-light: #4a6fa5;     /* Light blue (info) */
-  --palette-green: #1d7648;          /* Pine Green */
-  --palette-yellow: #f7b801;         /* Yellow (accent) */
-  --palette-amber: #f18701;          /* Tiger Orange */
-  --palette-orange: #f35b04;         /* Cayenne (brand vibrant) */
-  --palette-red: #c7322b;            /* Red (danger) */
+  --palette-white: var(--brand-white-light-mode, var(--brand-white, #ffffff));                 /* White */
+  --palette-black: var(--brand-black-light-mode, var(--brand-black, #000000));                 /* Black */
+  --palette-gray: var(--brand-gray-light-mode, var(--brand-gray, #808080));                    /* Gray */
+  --palette-charcoal: var(--brand-charcoal-light-mode, var(--brand-charcoal, #23272e));        /* Charcoal (premium neutral ink) */
+  --palette-blue: var(--brand-blue-light-mode, var(--brand-blue, #14213d));                    /* Prussian Blue */
+  --palette-blue-light: var(--brand-blue-light-light-mode, var(--brand-blue-light, #4a6fa5));  /* Light blue (info) */
+  --palette-green: var(--brand-green-light-mode, var(--brand-green, #1d7648));                 /* Pine Green */
+  --palette-yellow: var(--brand-yellow-light-mode, var(--brand-yellow, #f7b801));              /* Yellow (accent) */
+  --palette-amber: var(--brand-amber-light-mode, var(--brand-amber, #f18701));                 /* Tiger Orange */
+  --palette-orange: var(--brand-orange-light-mode, var(--brand-orange, #f35b04));              /* Cayenne (brand vibrant) */
+  --palette-red: var(--brand-red-light-mode, var(--brand-red, #c7322b));                       /* Red (danger) */
 
   /* ========================================================================
      BRAND COLORS - Derived from Palette via color-mix()
@@ -49,8 +63,18 @@
   --color-secondary-light: color-mix(in srgb, var(--palette-orange) 6%, var(--palette-white));
   --color-secondary-dark: color-mix(in srgb, var(--palette-orange) 80%, var(--palette-black));
   --color-secondary-hover: var(--color-secondary-dark);
-  --color-secondary-text: var(--color-gray-900);  /* Dark text for contrast on orange */
-  
+  /* Text/icon color on secondary-filled backgrounds (drag/sequence cards, step
+     numbers, checkmarks, secondary buttons). Literal colors so dark mode's
+     inverted palette cannot flip them. Where relative color syntax is
+     supported, the block after :root picks black or white from the luminance
+     of --color-secondary (see SECONDARY FOREGROUND below). */
+  --color-on-secondary: #000000;
+  --color-secondary-text: var(--color-on-secondary);  /* Legacy alias of --color-on-secondary */
+  /* Far end of secondary gradients: mixes AWAY from --color-on-secondary, so
+     every point of the gradient contrasts at least as well as --color-secondary. */
+  --color-secondary-gradient-end: color-mix(in srgb, var(--color-secondary) 80%, #ffffff);
+  --gradient-secondary: linear-gradient(135deg, var(--color-secondary) 0%, var(--color-secondary-gradient-end) 100%);
+
   --color-accent: var(--palette-yellow);
   --color-accent-light: color-mix(in srgb, var(--palette-yellow) 5%, var(--palette-white));
   --color-accent-dark: color-mix(in srgb, var(--palette-yellow) 80%, var(--palette-black));
@@ -593,6 +617,86 @@
 
   /* Font weight alias */
   --font-weight-light: 300;
+
+  /* Hero minimum height: modest, viewport-responsive, never a fixed height
+     (content taller than this grows the hero instead of being clipped). */
+  --hero-min-height: clamp(16rem, 45vh, 30rem);
+  --hero-split-min-height: clamp(20rem, 55vh, 36rem);
+}
+
+/* ============================================================================
+   SECONDARY FOREGROUND - automatic on-secondary contrast
+   ============================================================================
+
+   Picks black or white for --color-on-secondary from the WCAG relative
+   luminance (Y in xyz-d65) of --color-secondary. The switch point
+   Y = 0.1791 is where black and white contrast equally (4.58:1), so the chosen
+   foreground always reaches at least 4.5:1 on a solid secondary fill, for
+   light and dark secondary colors and in light and dark mode.
+
+   --color-secondary-gradient-end mixes the secondary color toward the
+   OPPOSITE of the foreground, so contrast only increases across a
+   --gradient-secondary background.
+
+   Browsers without relative color syntax (inside the supported floor: Chrome
+   111-118, Firefox 114-127, Safari 16.4-17) keep the static values set in
+   :root above, which suit the default orange secondary. A theme that sets
+   --color-on-secondary itself wins over both (theme.css loads later). When a
+   theme overrides --color-on-secondary to a light color, also set
+   --color-secondary-gradient-end so older browsers do not lighten the gradient.
+
+   These are computed on :root. If you override --color-secondary on a nested
+   element, set --color-on-secondary on that element as well.
+   ========================================================================= */
+
+@supports (color: color(from red xyz-d65 calc(clamp(0, (0.1791 - y) * 1e6, 1) * 0.9505) y z / 1)) {
+  :root {
+    --color-on-secondary: color(from var(--color-secondary) xyz-d65
+      calc(clamp(0, (0.1791 - y) * 1e6, 1) * 0.9505)
+      clamp(0, (0.1791 - y) * 1e6, 1)
+      calc(clamp(0, (0.1791 - y) * 1e6, 1) * 1.0891) / 1);
+    --color-secondary-gradient-end: color-mix(in srgb, var(--color-secondary) 80%,
+      color(from var(--color-on-secondary) xyz-d65
+        calc(clamp(0, (0.5 - y) * 1e6, 1) * 0.9505)
+        clamp(0, (0.5 - y) * 1e6, 1)
+        calc(clamp(0, (0.5 - y) * 1e6, 1) * 1.0891) / 1));
+  }
+}
+
+/* ============================================================================
+   DERIVED DARK BRAND COLORS - readable dark-mode counterparts
+   ============================================================================
+
+   When a course sets --brand-blue, --brand-charcoal or --brand-orange, dark
+   mode uses a counterpart derived from it in OKLCH instead of the framework's
+   generic dark value. The hue is kept so the brand stays recognizable:
+
+   - blue (primary) and orange (secondary): lightness raised to at least 0.68,
+     which reads at about 4.5:1 or better as text on --bg-surface (#1e293b);
+     muted colors gain up to 1.6x chroma (capped at 0.16) so a lightened navy
+     stays blue instead of turning gray. Colors already that light keep their
+     lightness, and vivid colors keep their chroma.
+   - charcoal (ink): mirrored to a light ink (lightness 0.84-0.95), chroma
+     capped at 0.04 so a tinted charcoal keeps its tint.
+
+   With no brand input the var() inside these values is unset, so the derived
+   token is unset too and the dark block below falls back to the framework's
+   dark palette (no-customization defaults are unchanged). Browsers without
+   relative color math in oklch (Chrome < 119, Firefox < 128, Safari < 18)
+   skip this block and also use the framework's dark palette. An explicit
+   --brand-<name>-dark-mode always wins over the derived value.
+
+   The @supports test uses the same math as the declarations, so a browser
+   that would resolve the channel keywords differently skips the block
+   instead of producing an invalid color.
+   ========================================================================= */
+
+@supports (color: oklch(from red max(l, 0.68) min(c * 1.6, max(c, 0.16)) h)) and (color: oklch(from red clamp(0.84, 1.14 - l, 0.95) min(c, 0.04) h)) {
+  :root {
+    --auto-dark-blue: oklch(from var(--brand-blue) max(l, 0.68) min(c * 1.6, max(c, 0.16)) h);
+    --auto-dark-orange: oklch(from var(--brand-orange) max(l, 0.68) min(c * 1.6, max(c, 0.16)) h);
+    --auto-dark-charcoal: oklch(from var(--brand-charcoal) clamp(0.84, 1.14 - l, 0.95) min(c, 0.04) h);
+  }
 }
 
 /* ============================================================================
@@ -602,30 +706,46 @@
    When [data-theme="dark"] is set on :root, these CSS variables override
    the light mode defaults. Components automatically adapt because they use
    CSS variables. No individual selectors needed - just swap the tokens!
-   
+
+   SELECTOR CONTRACT: keep this block on :root[data-theme="dark"]
+   (specificity 0,2,0). course/theme.css loads after framework.css, and its
+   :root block (0,1,0) holds the course's light-theme values for non-palette
+   tokens (surfaces, text, header). A bare [data-theme="dark"] here (also
+   0,1,0) would lose to that later :root, so a light surface such as a cream
+   --bg-page would leak into dark mode. Palette colors don't compete here at
+   all: courses set --brand-* inputs, which this block only reads.
+
+   Course dark overrides: --brand-<name>-dark-mode on :root, or a dark block
+   in theme.css. :root[data-theme="dark"] wins natively (ties on specificity,
+   loads later); the build marks custom properties in a bare
+   [data-theme="dark"] block !important so it wins too (lib/theme-css.js).
+
    ========================================================================= */
 
-[data-theme="dark"] {
+:root[data-theme="dark"] {
   /* ========================================================================
-     DARK PALETTE - Override palette for dark mode
+     DARK PALETTE - Resolved palette for dark mode
      ========================================================================
-     
+
      These brighter versions of palette colors work on dark backgrounds.
      All other tokens derive from these automatically via color-mix().
-     
+     Each resolves from the course's --brand-<name>-dark-mode input, then (for
+     charcoal, blue and orange) the counterpart derived from the course's
+     --brand-<name>, then the framework's dark default (last value).
+
      ======================================================================== */
 
-  --palette-white: #0f172a;        /* Inverted: deep dark becomes "white" */
-  --palette-black: #f9fafb;        /* Inverted: near-white becomes "black" */
-  --palette-gray: #6b7280;         /* Shifted gray midpoint for dark mode */
-  --palette-charcoal: #d1d5db;     /* Charcoal (dark-mode counterpart) */
-  --palette-blue: #6b8ec4;        /* Lightened Prussian Blue — visible on dark surfaces */
-  --palette-blue-light: #7da2d4;   /* Lightened info blue */
-  --palette-green: #4ca67a;        /* Lightened Pine Green */
-  --palette-yellow: #f7b801;       /* Yellow (accent) — already bright, unchanged */
-  --palette-amber: #f18701;        /* Tiger Orange — already bright, unchanged */
-  --palette-orange: #f35b04;       /* Cayenne — already bright, unchanged */
-  --palette-red: #e05550;          /* Brightened Red — visible on dark surfaces */
+  --palette-white: var(--brand-white-dark-mode, #0f172a);                                     /* Inverted: deep dark becomes "white" */
+  --palette-black: var(--brand-black-dark-mode, #f9fafb);                                     /* Inverted: near-white becomes "black" */
+  --palette-gray: var(--brand-gray-dark-mode, #6b7280);                                       /* Shifted gray midpoint for dark mode */
+  --palette-charcoal: var(--brand-charcoal-dark-mode, var(--auto-dark-charcoal, #d1d5db));    /* Charcoal (dark-mode counterpart) */
+  --palette-blue: var(--brand-blue-dark-mode, var(--auto-dark-blue, #6b8ec4));                /* Lightened Prussian Blue — visible on dark surfaces */
+  --palette-blue-light: var(--brand-blue-light-dark-mode, #7da2d4);                           /* Lightened info blue */
+  --palette-green: var(--brand-green-dark-mode, #4ca67a);                                     /* Lightened Pine Green */
+  --palette-yellow: var(--brand-yellow-dark-mode, #f7b801);                                   /* Yellow (accent) — already bright, unchanged */
+  --palette-amber: var(--brand-amber-dark-mode, #f18701);                                     /* Tiger Orange — already bright, unchanged */
+  --palette-orange: var(--brand-orange-dark-mode, var(--auto-dark-orange, #f35b04));          /* Cayenne — already bright, unchanged */
+  --palette-red: var(--brand-red-dark-mode, #e05550);                                         /* Brightened Red — visible on dark surfaces */
 
   /* Keep semantic on-color tokens legible while preserving derived model.
      In dark mode, UI still derives from palette values, but "white" for
@@ -670,7 +790,13 @@
   --gradient-subtle: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-page) 100%);
   --gradient-header: linear-gradient(135deg, var(--color-primary) 0%, var(--color-gray-500) 100%);
 
-  /* Semantic UI Tokens - Dark Mode (derive from semantic tokens) */
+  /* Semantic UI Tokens - Dark Mode (derive from semantic tokens)
+     Header background and text are set as a pair so dark mode never combines
+     a course's light-mode --header-bg with the dark theme's light text (or
+     the reverse). Layouts with their own header default add a dark pair rule
+     (article.css, traditional.css). Courses set a dark header pair in a dark
+     block in theme.css. */
+  --header-bg: var(--gradient-header);
   --header-text: var(--text-primary);
   --header-control-text: var(--header-text);
   --header-control-focus: var(--header-text);

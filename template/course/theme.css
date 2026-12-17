@@ -6,6 +6,14 @@
    inside the :root selector below. Only include the tokens you want to change;
    all other values continue to use the defaults from framework/css/design-tokens.css.
 
+   Brand colors: set each one once with a --brand-* token. Light mode uses it
+   as written, and dark mode derives a readable version of your blue, orange
+   and charcoal automatically. See "Dark Mode" further down for exact
+   per-mode values.
+
+   Other tokens in :root (surfaces, text, header colors) are your LIGHT theme;
+   dark mode uses the framework's dark values for those unless you set them.
+
    ============================================================================ */
 
 
@@ -13,26 +21,33 @@
     :root {
 
     /* =========================================================================
-       QUICK START: Override palette colors for instant branding
+       QUICK START: Set your brand colors once
        =========================================================================
 
-       The entire color system derives from 9 palette values via color-mix().
-       Override any of these to rebrand the course — all other colors,
+       The entire color system derives from these palette inputs via
+       color-mix(). Set any of them to rebrand the course; all other colors,
        light/dark variants, and alpha values are calculated automatically.
+       (The older --palette-blue form on :root still works the same way.)
     */
 
-    /* Core palette (change these to rebrand) */
-    /* --palette-white: #ffffff; */
-    /* --palette-black: #000000; */
-    /* --palette-gray: #808080; */
-    /* --palette-charcoal: #23272e; */  /* → Premium neutral ink (optional) */
-    /* --palette-blue: #14213d; */        /* → Primary brand color */
-    /* --palette-blue-light: #4a6fa5; */  /* → Info color */
-    /* --palette-green: #1d7648; */       /* → Success color */
-    /* --palette-yellow: #f7b801; */      /* → Accent color */
-    /* --palette-amber: #f18701; */       /* → Secondary / Warning color */
-    /* --palette-orange: #f35b04; */      /* → Brand vibrant color */
-    /* --palette-red: #c7322b; */         /* → Semantic danger/error red */
+    /* Brand colors (dark mode derives a readable counterpart automatically) */
+    /* --brand-blue: #14213d; */          /* → Primary brand color */
+    /* --brand-orange: #f35b04; */        /* → Secondary / brand vibrant color */
+    /* --brand-charcoal: #23272e; */      /* → Premium neutral ink (headings) */
+
+    /* Other palette colors (dark mode keeps the framework's dark values) */
+    /* --brand-white: #ffffff; */
+    /* --brand-black: #000000; */
+    /* --brand-gray: #808080; */
+    /* --brand-blue-light: #4a6fa5; */    /* → Info color */
+    /* --brand-green: #1d7648; */         /* → Success color */
+    /* --brand-yellow: #f7b801; */        /* → Accent color */
+    /* --brand-amber: #f18701; */         /* → Warning color */
+    /* --brand-red: #c7322b; */           /* → Semantic danger/error red */
+
+    /* Optional exact per-mode values: add -light-mode or -dark-mode */
+    /* --brand-blue-dark-mode: #8fb3ff; */  /* → Dark mode uses exactly this */
+    /* --brand-green-dark-mode: #5cc48f; */
 
 
     /* =========================================================================
@@ -52,8 +67,14 @@
     /* --text-muted: var(--color-gray-600); */          /* Secondary/helper text */
     /* --color-on-warning: var(--palette-charcoal); */  /* Text on warning fills */
     /* --color-on-danger: var(--palette-charcoal); */   /* Text on danger fills */
+    /* --color-on-secondary: #000000; */                /* Text on secondary fills (auto black/white by default) */
 
     /* Header appearance                                ← palette-blue */
+    /* Setting these here applies to every layout in light mode. Set
+       --header-bg and --header-text together. Dark mode keeps the framework's
+       dark header pair unless you set one in a dark block (see below).
+       Defaults differ by layout: article = surface bg + primary text,
+       traditional = solid primary. */
     /* --header-bg: var(--gradient-header); */          /* Gradient: palette-blue → gray-700 */
     /* --header-text: #ffffff; */                       /* Header text */
     /* --header-border: var(--color-secondary); */      /* Bottom border ← palette-amber */
@@ -129,6 +150,10 @@
     /* --footer-padding-x: 1.5rem; */              /* Footer horizontal padding */
     /* --footer-padding-y: 0.75rem; */             /* Footer vertical padding */
 
+    /* Hero sizing (minimum heights; content taller than this grows the hero) */
+    /* --hero-min-height: clamp(16rem, 45vh, 30rem); */
+    /* --hero-split-min-height: clamp(20rem, 55vh, 36rem); */
+
 
     /* =========================================================================
        COMPONENT STYLE VARIANTS
@@ -161,6 +186,41 @@
     
     }
     /* stylelint-enable block-no-empty */
+
+/* ============================================================================
+   Dark Mode (optional)
+   ============================================================================
+
+   When the learner turns on dark mode:
+
+   - Brand colors: --brand-blue, --brand-orange and --brand-charcoal become
+     lighter versions of the same hue that read well on dark surfaces. Other
+     --brand-* colors use the framework's dark values.
+   - Surfaces, text, header, sidebar, and footer use the framework's dark
+     tokens, so a light-theme value from :root (for example a cream
+     --bg-page) is not carried into dark mode.
+   - Tokens the dark theme does not set (fonts, sizes, component style
+     variants, or a --color-primary you set directly) keep your :root value
+     in both modes.
+
+   To choose exact dark values for brand colors, add -dark-mode in :root:
+
+     :root {
+       --brand-blue: #14213d;
+       --brand-blue-dark-mode: #8fb3ff;
+     }
+
+   For any other token, add a dark block. Either selector works:
+
+     [data-theme="dark"] {
+       --bg-page: #101820;
+       --header-bg: #0b1f33;
+       --header-text: #f5f7fa;
+     }
+
+   (:root[data-theme="dark"] { ... } works the same way.)
+
+   ============================================================================ */
 
 /* ============================================================================
    Custom Course Styles

@@ -42,7 +42,9 @@
    .dropped               - Item that has been dropped
    .drag-over             - Drop zone being dragged over
    .keyboard-selected     - Item selected via keyboard
-   
+   .placement-incorrect   - Practice Check Answer: card is in the wrong zone
+   .placement-mark        - ✗ icon + screen-reader text inside a misplaced card
+
    LAST UPDATED: 2024-11-18
    ============================================================================ */
 
@@ -73,7 +75,7 @@
 
 .drag-item {
   background: var(--color-secondary);
-  color: var(--color-gray-900);
+  color: var(--color-on-secondary);
   padding: var(--space-2) var(--space-4);
   margin: var(--space-2) 0;
   border-radius: var(--radius-2xl);
@@ -188,7 +190,7 @@
   right: 0;
   transform: translateY(-50%);
   background: transparent;
-  color: var(--color-gray-900);
+  color: var(--color-on-secondary);
   border: none;
   border-radius: 50%;
   width: 32px;
@@ -209,22 +211,43 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Remove button sits on the secondary fill: keep it on --color-on-secondary
+   (danger red on a secondary fill does not reach 3:1) and show state with a
+   tint of the same foreground. */
 .drag-item .remove-item:hover {
-  color: var(--color-danger);
-  background: rgba(255, 255, 255, 0.2);
+  color: var(--color-on-secondary);
+  background: color-mix(in srgb, var(--color-on-secondary) 15%, transparent);
   width: 26px;
   height: 26px;
 }
 
 .drag-item .remove-item:active {
-  background: rgba(255, 255, 255, 0.3);
+  background: color-mix(in srgb, var(--color-on-secondary) 25%, transparent);
   width: 26px;
   height: 26px;
 }
 
 .drag-item .remove-item:focus {
-  outline: 2px solid var(--color-danger);
+  outline: 2px solid var(--color-on-secondary);
   outline-offset: 2px;
+}
+
+/* Practice Check Answer: a card placed in the wrong zone. Not color alone:
+   dashed border + ✗ icon (+ screen-reader text in the markup). */
+.zone-content .drag-item.dropped.placement-incorrect {
+  border-color: var(--color-danger);
+  border-style: dashed;
+}
+
+.drag-item .placement-mark {
+  display: inline-flex;
+  align-items: center;
+  margin-left: var(--space-2);
+}
+
+.drag-item .placement-mark-icon {
+  color: var(--color-danger);
+  font-weight: var(--font-weight-bold);
 }
 
 .drag-items.drag-over {
