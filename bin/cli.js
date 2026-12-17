@@ -263,6 +263,7 @@ program
   .option('--skip-build', 'Skip build step for export (use existing dist folder)')
   .option('--nojekyll', 'Add .nojekyll file (required for GitHub Pages)')
   .option('--no-content', 'Exclude course content viewer from preview toolbar')
+  .option('--learner-preview', 'Enforce slide locks and engagement requirements as a learner would meet them, even with authoring tools, disableGating, or Skip Gating')
   .option('-f, --format <format>', 'LMS format: scorm2004, scorm1.2, cmi5, lti, scorm1.2-proxy, scorm2004-proxy, or cmi5-remote')
   .option('--desktop', 'Signal that preview is launched via the desktop companion app')
   .action(async (options) => {

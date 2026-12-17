@@ -122,19 +122,23 @@
 
 
 
-/* Primary button - Uses primary color for main action */
+/* Primary button - Uses primary color for main action.
+   State rules change only --btn-fill (the fill actually painted); the text
+   color --btn-on-fill follows it (see PRIMARY FOREGROUND below). */
 .btn-primary,
 .btn-submit {
-  background: var(--color-primary);
-  color: var(--color-white);
-  border-color: var(--color-primary);
+  --btn-fill: var(--color-primary);
+  background: var(--btn-fill);
+  color: var(--btn-on-fill);
+  border-color: var(--btn-fill);
 }
 
 .btn-primary:hover:not(:disabled),
 .btn-submit:hover:not(:disabled) {
-  background: var(--color-primary-hover);
-  color: var(--color-white);
-  border-color: var(--color-primary-hover);
+  --btn-fill: var(--color-primary-hover);
+  background: var(--btn-fill);
+  color: var(--btn-on-fill);
+  border-color: var(--btn-fill);
   box-shadow: var(--shadow-md);
   transform: translateY(var(--btn-hover-translate-y));
   text-decoration: none;
@@ -144,6 +148,47 @@
 .btn-submit:active:not(:disabled) {
   transform: translateY(0) scale(var(--motion-press-scale));
   box-shadow: var(--shadow-sm);
+}
+
+/* ----------------------------------------------------------------------------
+   PRIMARY FOREGROUND - black or white text on primary fills
+   ----------------------------------------------------------------------------
+   Same relative color switch as --color-on-secondary in design-tokens.css,
+   computed on the button from --btn-fill, so hover, active and focus (and the
+   filled hover of .btn-outline-primary) always pick black or white for the
+   fill they actually paint, in light and dark mode. The chosen color reaches
+   at least 4.5:1 on any solid fill.
+
+   Browsers without relative color syntax use the literals: white in light
+   mode, black in dark mode (suits the default primary in each mode).
+
+   Explicit override: a theme that sets --btn-on-fill on these buttons wins
+   in every state and browser (theme.css loads later, same specificity), e.g.
+   .btn-primary, .btn-submit, .btn-outline-primary { --btn-on-fill: #ffffff; }
+   ---------------------------------------------------------------------------- */
+.btn-primary,
+.btn-submit,
+.btn-outline-primary {
+  --btn-on-fill: #ffffff;
+}
+
+@supports not (color: color(from red xyz-d65 calc(clamp(0, (0.1791 - y) * 1e6, 1) * 0.9505) y z / 1)) {
+  :where(:root[data-theme="dark"]) .btn-primary,
+  :where(:root[data-theme="dark"]) .btn-submit,
+  :where(:root[data-theme="dark"]) .btn-outline-primary {
+    --btn-on-fill: #000000;
+  }
+}
+
+@supports (color: color(from red xyz-d65 calc(clamp(0, (0.1791 - y) * 1e6, 1) * 0.9505) y z / 1)) {
+  .btn-primary,
+  .btn-submit,
+  .btn-outline-primary {
+    --btn-on-fill: color(from var(--btn-fill) xyz-d65
+      calc(clamp(0, (0.1791 - y) * 1e6, 1) * 0.9505)
+      clamp(0, (0.1791 - y) * 1e6, 1)
+      calc(clamp(0, (0.1791 - y) * 1e6, 1) * 1.0891) / 1);
+  }
 }
 
 /* Secondary button - Filled brand-secondary style */
@@ -342,6 +387,7 @@
 
 /* Button Outline Variants */
 .btn-outline-primary {
+  --btn-fill: var(--color-primary);
   background: transparent;
   color: var(--color-primary);
   border-width: var(--border-width-sm);
@@ -349,8 +395,8 @@
 }
 
 .btn-outline-primary:hover:not(:disabled) {
-  background: var(--color-primary);
-  color: var(--color-white);
+  background: var(--btn-fill);
+  color: var(--btn-on-fill);
   box-shadow: var(--shadow-md);
   transform: translateY(var(--btn-hover-translate-y));
 }

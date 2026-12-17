@@ -8,7 +8,8 @@ import {
     clearFeedback,
     normalizeInitialResponse,
     validateContainer,
-    registerCoreInteraction
+    registerCoreInteraction,
+    resolveFeedbackMessage
 } from './interaction-base.js';
 
 // Metadata for multiple-choice interaction type
@@ -116,7 +117,7 @@ export const schema = {
 export function createMultipleChoiceQuestion(config) {
     validateAgainstSchema(config, schema);
 
-    const { id, prompt, choices, correctAnswer, multiple = false, controlled = false } = config;
+    const { id, prompt, choices, correctAnswer, multiple = false, controlled = false, feedback } = config;
 
     // Validate choices array
     if (!Array.isArray(choices) || choices.length === 0) {
@@ -257,7 +258,7 @@ export function createMultipleChoiceQuestion(config) {
             const evaluation = questionObj.evaluate(selectedValues);
 
             if (evaluation.correct) {
-                const successMsg = 'Correct! Well done.';
+                const successMsg = resolveFeedbackMessage(feedback, 'correct', 'Correct! Well done.');
                 displayFeedback(_container, id, successMsg, 'correct');
                 AccessibilityManager.announce(successMsg);
             } else {
@@ -269,7 +270,11 @@ export function createMultipleChoiceQuestion(config) {
                     ? choices.filter(c => c.correct).map(c => c.text).join(', ')
                     : (choices.find(c => c.value === correctAnswer)?.text || correctAnswer);
 
-                const errorMsg = `Incorrect. You selected: ${selectedText}. Expected: ${expectedText}`;
+                const errorMsg = resolveFeedbackMessage(
+                    feedback,
+                    'incorrect',
+                    `Incorrect. You selected: ${selectedText}. Expected: ${expectedText}`
+                );
                 displayFeedback(_container, id, errorMsg, 'incorrect');
                 AccessibilityManager.announce(errorMsg);
             }

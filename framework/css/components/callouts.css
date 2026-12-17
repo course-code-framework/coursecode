@@ -406,8 +406,8 @@
 .callout--filled.callout-tip,
 .callout[data-callout-style="filled"].callout-tip {
   background-color: var(--color-secondary);
-  color: var(--color-gray-900);
-  --callout-heading: var(--color-gray-900);
+  color: var(--color-on-secondary);
+  --callout-heading: var(--color-on-secondary);
 }
 
 .callout--filled.callout-note,

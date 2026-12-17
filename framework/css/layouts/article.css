@@ -52,19 +52,56 @@
     display: none !important;
 }
 
-/* Minimal header styling */
-[data-layout="article"] .course-header {
-    background: var(--header-bg);
-    border-bottom: 1px solid var(--header-border);
-    box-shadow: var(--shadow-sm);
+/* Minimal header tokens.
+   Declared on <html> (same specificity as :root) rather than on .course-header,
+   so a theme's `:root { --header-bg / --header-text }` (theme.css loads after
+   framework.css) overrides them instead of being shadowed on the header element.
+   Control tints derive from --header-text: with the default (primary) text they
+   equal the previous primary-alpha-10/20 values, and they follow a theme override. */
+[data-layout="article"] {
     --header-text: var(--color-primary);
     --header-bg: var(--bg-surface);
     --header-border: var(--border-default);
     --header-control-bg: transparent;
-    --header-control-bg-hover: var(--color-primary-alpha-10);
-    --header-control-bg-active: var(--color-primary-alpha-20);
+    --header-control-bg-hover: color-mix(in srgb, var(--header-text) 10%, transparent);
+    --header-control-bg-active: color-mix(in srgb, var(--header-text) 20%, transparent);
     --header-control-text: var(--header-text);
     --header-control-focus: var(--header-text);
+}
+
+/* Dark mode header pair. The dark token block in design-tokens.css sets
+   --header-bg and --header-text together (0,2,0); this keeps the article's
+   surface background with the dark theme's text. A course's light-mode
+   :root header colors stay in light mode; dark header colors go in a dark
+   block in theme.css, which loads later and wins. */
+[data-layout="article"][data-theme="dark"] {
+    --header-bg: var(--bg-surface);
+}
+
+/* Solid header style needs light text on the primary fill (the article default
+   text is primary). */
+[data-layout="article"] [data-header-style="solid"] .course-header,
+[data-layout="article"][data-header-style="solid"] .course-header,
+[data-layout="article"] .course-header[data-header-style="solid"] {
+    --header-text: var(--color-white);
+}
+
+/* Header-style variants set --header-text on .course-header itself; recompute
+   the control tokens there so header icons follow the variant's text color. */
+[data-layout="article"] [data-header-style] .course-header,
+[data-layout="article"][data-header-style] .course-header,
+[data-layout="article"] .course-header[data-header-style] {
+    --header-control-bg-hover: color-mix(in srgb, var(--header-text) 10%, transparent);
+    --header-control-bg-active: color-mix(in srgb, var(--header-text) 20%, transparent);
+    --header-control-text: var(--header-text);
+    --header-control-focus: var(--header-text);
+}
+
+/* Minimal header styling (background comes from .course-header's
+   var(--header-bg) in 02-layout.css, so header-style variants still apply) */
+[data-layout="article"] .course-header {
+    border-bottom: 1px solid var(--header-border);
+    box-shadow: var(--shadow-sm);
 }
 
 /* Use brand color for logo, title, and icon */

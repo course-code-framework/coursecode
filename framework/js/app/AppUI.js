@@ -8,6 +8,7 @@ import * as AppState from './AppState.js';
 import { createLikertQuestion } from '../components/interactions/likert.js';
 import { iconManager } from '../utilities/icons.js';
 import { shouldBypassGating } from '../navigation/navigation-helpers.js';
+import { renderBrand } from '../utilities/brand-logo.js';
 
 // The HTML for the completion modal's feedback section is complex, so it's defined here as a template.
 const completionFeedbackTemplate = `
@@ -470,35 +471,16 @@ async function _initBranding() {
     if (!brandContainer) throw new Error('Brand container #brand not found.');
 
     const { branding = {} } = courseConfig;
-    const { logo, logoAlt, courseTitle: brandTitle } = branding;
-    const courseTitle = brandTitle || courseConfig.metadata?.title || 'Course';
+    const courseTitle = branding.courseTitle || courseConfig.metadata?.title || 'Course';
 
-    let brandHTML = '';
-
-    // For SVG logos, inline them so they can inherit color via currentColor
-    if (logo && logo.endsWith('.svg')) {
-        try {
-            const response = await fetch(logo);
-            if (response.ok) {
-                const svgText = await response.text();
-                // Wrap in a container for styling
-                brandHTML += `<span class="logo" role="img" aria-label="${logoAlt || branding.companyName || 'Logo'}">${svgText}</span>`;
-            } else {
-                // Fallback to img if fetch fails
-                brandHTML += `<img src="${logo}" alt="${logoAlt || branding.companyName || 'Logo'}" class="logo" />`;
-            }
-        } catch {
-            // Fallback to img if fetch fails
-            brandHTML += `<img src="${logo}" alt="${logoAlt || branding.companyName || 'Logo'}" class="logo" />`;
-        }
-    } else if (logo) {
-        brandHTML += `<img src="${logo}" alt="${logoAlt || branding.companyName || 'Logo'}" class="logo" />`;
-    }
-
-    if (courseTitle) {
-        brandHTML += `<span class="brand-title">${courseTitle}</span>`;
-    }
-    brandContainer.innerHTML = brandHTML;
+    // Logo paths follow the same rules as slide assets ("assets/..." relative to
+    // course/, or the packaged "course/assets/..."). Unsafe or missing logos are
+    // reported as warnings and left out; the course title always renders.
+    await renderBrand(brandContainer, {
+        branding,
+        courseTitle,
+        warn: (message, context) => logger.warn(message, context)
+    });
 }
 
 /**

@@ -10,6 +10,8 @@ export interface StubPlayerConfig {
   startSlide?: string | number
   showHeader?: boolean
   skipGating?: boolean | null
+  /** Enforce slide locks and engagement requirements as a learner would meet them. Overrides skipGating. */
+  learnerPreview?: boolean
   isDesktop?: boolean
   moduleBasePath?: string
 }

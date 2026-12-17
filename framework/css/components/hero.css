@@ -2,6 +2,9 @@
    UI COMPONENT: Hero
    Use for: Full-width impactful intro slides
    Variants: overlay, dark, gradient, split
+   Height: min-height only (never a fixed height), from --hero-min-height /
+   --hero-split-min-height in design-tokens.css. Override in theme.css or per
+   hero with style="--hero-min-height: 24rem". Taller content grows the hero.
    ======================================== */
 [data-component="hero"] {
   display: flex;
@@ -9,7 +12,7 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  min-height: 60vh;
+  min-height: var(--hero-min-height, clamp(16rem, 45vh, 30rem));
   padding: var(--space-12) var(--space-6);
   position: relative;
   overflow: hidden;
@@ -121,7 +124,7 @@
 .hero-badge.hero-badge-secondary,
 [data-component="hero"] .hero-badge.hero-badge-secondary {
   background: var(--color-secondary);
-  color: var(--color-gray-900);
+  color: var(--color-on-secondary);
   border-color: transparent;
 }
 
@@ -181,7 +184,7 @@
   flex-direction: row;
   text-align: left;
   padding: 0;
-  min-height: 70vh;
+  min-height: var(--hero-split-min-height, clamp(20rem, 55vh, 36rem));
 }
 
 [data-component="hero"].hero-split .hero-content {
@@ -213,8 +216,8 @@
 }
 
 @media (max-width: 768px) {
+  /* min-height stays on --hero-min-height; its clamp() already scales down */
   [data-component="hero"] {
-    min-height: 50vh;
     padding: var(--space-8) var(--space-4);
   }
 
@@ -233,7 +236,7 @@
   }
 
   [data-component="hero"].hero-split .hero-image {
-    min-height: 40vh;
+    min-height: var(--hero-split-image-min-height, clamp(12rem, 40vh, 24rem));
     order: 1;
   }
 

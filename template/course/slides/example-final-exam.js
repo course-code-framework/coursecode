@@ -70,7 +70,8 @@ export const config = {
     showCorrectAnswers: true, // Reveal correct answers when learner is right
     showIncorrectAnswers: true, // Reveal correct answers when learner is wrong
     showUserResponses: true, // Display learner responses for each question
-    showCorrectness: true // Tag questions as correct or incorrect
+    showCorrectness: true, // Tag questions as correct or incorrect
+    showExplanations: false // Show explanations or feedback in the question list when true
   },
 
   // COMPLETION & PROGRESSION LOGIC

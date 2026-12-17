@@ -114,6 +114,7 @@ coursecode preview                    # Open http://localhost:4173
 | `--host <host>` | Bind address (default: `127.0.0.1`; use another address only for deliberate LAN access) |
 | `--title <title>` | Custom browser title |
 | `--no-content` | Disable course content viewer |
+| `--learner-preview` | Enforce slide locks and engagement requirements as a learner would meet them (see [Learner Preview](#learner-preview)) |
 | `-f, --format <format>` | LMS format: `scorm2004`, `scorm1.2`, `cmi5`, or `lti` |
 
 Live preview includes source-editing endpoints, so it binds to loopback by default and protects mutations with a per-process token. Treat `--host 0.0.0.0` as deliberate developer-machine access, not as a deployment mode.
@@ -140,6 +141,7 @@ coursecode preview --export --no-content       # Exclude content viewer
 | `--skip-build` | Use existing `dist/` instead of rebuilding |
 | `--nojekyll` | Add `.nojekyll` file (required for GitHub Pages) |
 | `--no-content` | Disable course content viewer |
+| `--learner-preview` | Export a preview that enforces slide locks (see [Learner Preview](#learner-preview)) |
 | `-f, --format <format>` | LMS format: `scorm2004`, `scorm1.2`, `cmi5`, or `lti` |
 
 **Deployment:** Drag the output folder to Netlify (or similar) for instant shareable URL.
@@ -168,10 +170,30 @@ To include the `/docs` folder in your repository, comment out `course-preview/` 
   - **API Log**: Every GetValue/SetValue call with timestamps
   - **Errors**: Validation warnings (invalid values, type mismatches, range errors)
 - **Content viewer**: Rendered course content as Markdown for quick reference (disable with `--no-content`)
-- **URL parameters**: `?skipGating=true`, `?debug=true`
+- **URL parameters**: `?skipGating=true`, `?learnerPreview=true`, `?debug=true`
 - **MCP automation**: `coursecode mcp` starts an MCP server that connects to the preview for AI-controlled testing
 
 Live preview includes **automatic live reload**: when you save a file, Vite rebuilds and the course iframe refreshes automatically (stub LMS state is preserved).
+
+### Learner Preview
+
+By default, preview is built for authoring: **Skip Gating** starts on, and `environment.development.disableGating: true` unlocks every slide. To check the course the way a learner meets it, start preview in learner mode:
+
+```bash
+coursecode preview --learner-preview            # Live preview, authoring tools still available
+coursecode preview --export --learner-preview   # Shared preview that always enforces locks
+```
+
+Or open an existing preview as `http://localhost:4173/?learnerPreview=true` (`?learnerPreview=false` turns it off for an export built with the flag). The URL parameter lasts until the page is reloaded without it; **Reset Progress** in live preview returns to the plain URL, so use the flag when you want it to stick.
+
+In learner preview:
+
+- Slide gating, `blockNavigation`, and engagement requirements are enforced, including for jumps from the Interactions panel and `?slide=` (a locked target shows the course's locked message instead)
+- `disableGating` and `?skipGating=true` are ignored, and the **Skip Gating** toggle is locked off (your saved toggle setting is kept for normal preview)
+- Edit, Debug, Config, Interactions, and the other authoring tools keep working
+- A **Learner preview** badge shows in the preview header
+
+Start from **Reset Progress** if earlier skip-gating sessions already recorded progress. Learner preview only affects preview; `dist/` and LMS packages are unchanged and always enforce gating.
 
 ---
 
@@ -511,7 +533,7 @@ question.render(container);  // Or question.render(container, savedResponse) to 
 - `id` (required): Unique identifier, used for engagement tracking
 - `prompt` (required): Question text displayed to learner
 - `controlled`: `false` (default) = auto-registers for engagement tracking; `true` = assessment-managed
-- `feedback`: `{ correct: 'Custom message', incorrect: 'Custom message' }`
+- `feedback`: `{ correct: 'Custom message', incorrect: 'Custom message' }`. Replaces the built-in Check Answer message for that outcome in multiple choice (single and multi-select), true/false, drag-and-drop, matching, sequencing, hotspot and likert. Either key can be left out to keep the built-in message for that outcome. Shown as plain text (HTML is escaped, not rendered). A custom `incorrect` message replaces the built-in one entirely, so multiple choice no longer shows "Expected: …" and drag-and-drop no longer shows "% correct". Fill-in uses `feedback` differently, as a hint string for the Show Hint button. Numeric always uses its built-in messages.
 
 ### Multiple Choice
 
@@ -598,6 +620,8 @@ createDragDropQuestion({
   ]
 });
 ```
+
+On Check Answer (practice only), each card in a zone that doesn't accept it is marked with a ✗ icon, a dashed border and screen-reader text "(incorrect placement)", alongside the usual score or custom `feedback.incorrect` message. Correct cards and cards still in the bank aren't marked. Moving or removing a card clears its mark; Reset clears them all; Check Answer marks again from the current placements. Assessment questions never show these marks.
 
 ### Numeric
 
@@ -726,6 +750,36 @@ export const config = {
 ```
 
 **Features**: Question banks, randomization, progressive intervention, auto-linked objectives.
+
+**Results screen** (`resultsDisplay` in the assessment config):
+```javascript
+resultsDisplay: {
+  showQuestions: true,         // List each question with the learner's outcome
+  showUserResponses: true,     // Show what the learner answered
+  showCorrectness: true,       // ✔ / ✖ per question
+  showCorrectAnswers: true,    // Show the correct answer for questions answered correctly
+  showIncorrectAnswers: true,  // Show the correct answer for questions answered incorrectly
+  showExplanations: true       // Optional, default off: show each question's explanation
+}
+```
+
+**Per-question explanations** (optional): add `explanation: 'Plain text'` to any assessment question and set `resultsDisplay.showExplanations: true`. A question without `explanation` uses its `feedback.correct` or `feedback.incorrect` message for the learner's outcome, if it has one. Explanations follow the existing reveal rules:
+- They only appear in the per-question list, so `showQuestions` must be on.
+- For a question the learner got wrong, the explanation only appears when `showIncorrectAnswers` is on. If you hide answers to protect retakes, explanations stay hidden too.
+- They're plain text; HTML is escaped.
+- They're shown right after submission only. Results restored after a reload keep summary stats only and have no per-question list. Nothing extra is saved to the LMS.
+
+```javascript
+{
+  id: 'q-closest', type: 'multiple-choice', weight: 1,
+  prompt: 'Which planet is closest to the Sun?',
+  choices: [{ value: 'venus', text: 'Venus' }, { value: 'mercury', text: 'Mercury' }],
+  correctAnswer: 'mercury',
+  explanation: 'Mercury orbits at about 0.39 AU, closer than any other planet.'
+}
+```
+
+While the learner is answering, assessment questions show no per-question feedback (no Check Answer button). Use practice interactions for immediate feedback.
 
 ---
 
@@ -861,6 +915,7 @@ Variants: `data-style="connected"`, `data-style="connected-minimal"`, `data-styl
   </div>
 </div>
 ```
+Hero height is a minimum, not a fixed height: content taller than it grows the hero. Defaults are `--hero-min-height: clamp(16rem, 45vh, 30rem)` and `--hero-split-min-height: clamp(20rem, 55vh, 36rem)` for `.hero-split`. Change them in `theme.css`, or per hero with `style="--hero-min-height: 24rem"`.
 
 **Badges:**
 ```html
@@ -947,7 +1002,7 @@ Icon syntax: set `data-component="callout"` and `data-icon="auto"` for automatic
 
 #### Design Tokens (CSS Variables)
 
-Override in `course/theme.css` to rebrand:
+Override in `course/theme.css` to rebrand (brand colors as `--brand-*` on `:root`; other tokens on `:root` for light mode and in a `[data-theme="dark"]` block for dark mode; see [Theme Customization](#theme-customization)):
 
 | Variable | Purpose |
 |----------|--------|
@@ -1084,27 +1139,85 @@ The first argument is your HTML (including `<style>` tags). The optional second 
 
 Use `course/theme.css` only for: brand colors, custom fonts, organization-specific overrides.
 
-**The Palette System:** All colors derive from 9 palette values via `color-mix()`. Override these in `theme.css` to rebrand — all semantic colors, light/dark variants, alpha values, and dark mode automatically cascade.
+**Brand colors (set once):** All colors derive from a small palette via `color-mix()`. Set the palette as `--brand-*` tokens on `:root` in `theme.css`; all semantic colors, light/dark variants, and alpha values follow automatically, in both modes.
 
 ```css
 :root {
-  /* Core palette - change these to rebrand */
-  --palette-blue: #0057b7;        /* → Primary */
-  --palette-blue-light: #1e40af;  /* → Info */
-  --palette-green: #059669;       /* → Success */
-  --palette-yellow: #f7b801;      /* → Accent */
-  --palette-amber: #f18701;       /* → Secondary / Warning */
-  --palette-orange: #f35b04;      /* → Brand vibrant */
-  --palette-red: #c7322b;         /* → Danger / Error */
-  
-  /* Optional: override derived values if needed */
-  --color-primary: var(--palette-blue);
-  --gradient-header: linear-gradient(135deg, var(--color-primary), var(--color-gray-700));
-  
+  /* Brand colors: dark mode derives a readable counterpart of each */
+  --brand-blue: #0057b7;          /* → Primary */
+  --brand-orange: #f35b04;        /* → Secondary / brand vibrant */
+  --brand-charcoal: #23272e;      /* → Heading ink */
+
+  /* Other palette colors: dark mode keeps the framework's dark values */
+  --brand-blue-light: #1e40af;    /* → Info */
+  --brand-green: #059669;         /* → Success */
+  --brand-yellow: #f7b801;        /* → Accent */
+  --brand-amber: #f18701;         /* → Warning */
+  --brand-red: #c7322b;           /* → Danger / Error */
+
   /* Component style variants */
   --tab-style: pills;        /* default | pills | buttons | minimal | boxed */
   --accordion-style: flush;  /* default | flush | separated | minimal | boxed */
   --card-style: elevated;    /* default | outlined | elevated | flat | accent-top */
+}
+```
+
+The `--brand-*` tokens are inputs: the framework reads them to resolve the `--palette-*` tokens that components use. Read `var(--palette-blue)` or `var(--color-primary)` in your own CSS; set `--brand-blue`. The older form `:root { --palette-blue: #0057b7; }` still works: the build treats it as `--brand-blue`.
+
+**Dark mode:** When the learner turns on dark mode, the framework sets `data-theme="dark"` on `<html>`.
+
+- `--brand-blue`, `--brand-orange` and `--brand-charcoal` get a dark-mode counterpart with the same hue: blue and orange are lightened until they read on dark surfaces (and a muted color such as navy gains a little saturation so it stays blue), and charcoal becomes a light ink. Colors that already read well are kept. Without these tokens, dark mode uses the framework's dark palette. Browsers without CSS relative colors (Chrome before 119, Firefox before 128, Safari before 18) also use the framework's dark palette.
+- Other `--brand-*` colors, and the surface, text, link, header, sidebar, footer, and nav tokens, use the framework's dark values (the `:root[data-theme="dark"]` block in `framework/css/design-tokens.css`), so a light value such as a cream `--bg-page` is not carried into dark mode.
+- Tokens the dark theme doesn't set (fonts, sizes, component style variants, or a `--color-primary` you set to a literal color) keep your `:root` value in both modes. Set brand colors through `--brand-*` so dark mode can adapt them.
+
+To choose exact values per mode, add `-dark-mode` or `-light-mode` to a brand token. No special selector is needed:
+
+```css
+:root {
+  --brand-blue: #14213d;             /* navy brand color */
+  --brand-blue-dark-mode: #8fb3ff;   /* dark mode uses exactly this instead of the derived blue */
+}
+```
+
+For other tokens, add a dark block. Both selectors work, in any order relative to `:root`:
+
+```css
+[data-theme="dark"] {
+  --bg-page: #101820;
+  --header-bg: #0b1f33;
+  --header-text: #f5f7fa;
+}
+```
+
+| In `theme.css` | Light mode | Dark mode |
+|---|---|---|
+| `:root { --brand-blue: ... }` | Applies | Derived readable counterpart (blue, orange, charcoal); framework dark value for other palette colors |
+| `:root { --brand-blue-dark-mode: ... }` | Ignored | Applies exactly |
+| `:root { --bg-page: ... }` (other tokens) | Applies | Applies only to tokens the framework's dark theme doesn't set |
+| `[data-theme="dark"] { ... }` or `:root[data-theme="dark"] { ... }` | Ignored | Applies, and wins over the framework's dark tokens |
+
+The build maps these forms onto the framework's inputs (custom properties in a dark block are marked `!important` so a bare `[data-theme="dark"]` wins over the framework's dark tokens). Put them in `theme.css`; CSS in slide `<style>` tags doesn't go through that step. Check both modes in the preview, or with `coursecode_navigate` and `theme: "dark"`.
+
+**Header colors:** `--header-bg` and `--header-text` in `:root` set the header in every layout, in light mode. Set them together. Without them each layout keeps its own default: `article` (the default layout) uses a white surface with primary-colored text, `traditional` uses the solid primary color, and other layouts that show a header use the gradient with white text. In dark mode the header uses the framework's dark pair (background and text together), so a light header background is never combined with dark-mode text. To brand the dark header, set both in a dark block:
+
+```css
+:root {
+  --header-bg: #0b3d2e;
+  --header-text: #ffffff;
+}
+
+[data-theme="dark"] {
+  --header-bg: #0b3d2e;
+  --header-text: #ffffff;
+}
+```
+
+**Text on the secondary color:** `--color-on-secondary` is the text and icon color on secondary-filled areas: drag-and-drop and sequencing cards, step numbers, checkmarks, secondary buttons and badges, and the filled tip callout. By default it is black or white, whichever has the higher contrast with `--color-secondary`. That gives at least 4.5:1 for light and dark secondary colors, in light and dark mode. Step numbers use `--gradient-secondary`, which only shifts the secondary color away from the text color, so the number stays readable across the whole circle. Set `--color-on-secondary` yourself only to use a specific brand color, and check its contrast. If you set it to a light color, also set `--color-secondary-gradient-end` to a darker shade of the secondary color. The automatic choice uses CSS relative colors (Chrome 119+, Firefox 128+, Safari 18+). Older supported browsers use black text, which suits the default orange. `--color-secondary-text` is kept as an alias.
+
+```css
+:root {
+  --brand-orange: #1e3a8a;            /* dark secondary → white text is picked automatically */
+  /* --color-on-secondary: #fff7ed; */ /* optional explicit override */
 }
 ```
 
@@ -1140,6 +1253,29 @@ Use `course/theme.css` only for: brand colors, custom fonts, organization-specif
    - `data-sidebar-style="default|dark|primary|minimal"`
    - `data-footer-layout="default|centered|minimal|floating"`
    - `data-tab-style="pills"` (on specific component to override theme default)
+
+### Header Logo (`branding.logo`)
+
+Put the logo file in `course/assets/` and point `branding` in `course-config.js` at it:
+
+```javascript
+branding: {
+  logo: 'assets/images/logo.svg',   // Relative to course/, like slide assets
+  logoAlt: 'Acme Training',         // Accessible name (falls back to companyName, then "Logo")
+  companyName: 'Acme',
+  courseTitle: 'Safety Basics'      // Header title text (falls back to metadata.title)
+}
+```
+
+| `logo` value | Result |
+|---|---|
+| `assets/images/logo.svg` | Course-relative path, the same form slide and component assets use |
+| `course/assets/images/logo.svg` or `./course/assets/images/logo.svg` | Packaged path (the template default); still works |
+| `https://cdn.example.com/logo.png` | Remote image. Shown as `<img>`, never inlined, and not included in LMS packages (lint warning) |
+
+SVG logos in `course/assets/` are inlined so they can use `currentColor`; scripts, event handlers, `foreignObject`, and external links are stripped first. Other formats are shown as `<img>`.
+
+These values are rejected and the header shows the course title without a logo: absolute paths (`/logo.svg`), protocol-relative URLs (`//host/logo.svg`), other URL schemes (`http:`, `javascript:`, `file:`), `..` or `.` path segments (also percent-encoded), backslashes, and files outside `course/assets/`. `coursecode lint` and the build report these as errors, and report a missing logo file as `local course asset not found`. If a logo still fails to load at runtime, the broken image is removed, the course title stays, and a warning is logged.
 
 ---
 
@@ -1311,6 +1447,7 @@ Components auto-initialize via `data-component` attributes. No imports needed—
 | Carousel | `data-component="carousel"` | - |
 | Collapse | `data-component="collapse"` | - |
 | Dropdown | `data-component="dropdown"` | - |
+| Checkbox Group | `data-component="checkbox-group"` | - |
 | Alert | `data-component="alert"` | - |
 | Progress | `data-component="progress"` | - |
 | Embed Frame | `data-component="embed-frame"` | Custom (via `flag`) |
@@ -1480,6 +1617,32 @@ parent.postMessage({ type: 'coursecode:resize', height: 400 }, '*');
   </div>
 </div>
 ```
+
+### Checkbox Group
+
+Use this markup exactly. The framework hides the native checkbox and draws the box and checkmark on the empty `span.checkbox-custom`, so a checkbox without that span is invisible.
+
+```html
+<p id="topics-heading" class="font-bold">Which topics apply to your role?</p>
+<div class="checkbox-group" data-component="checkbox-group" role="group" aria-labelledby="topics-heading">
+  <label class="checkbox-option">
+    <input type="checkbox" name="topics" value="html">
+    <span class="checkbox-custom" aria-hidden="true"></span>
+    <span class="checkbox-label">HTML &amp; CSS</span>
+  </label>
+  <label class="checkbox-option">
+    <input type="checkbox" name="topics" value="a11y">
+    <span class="checkbox-custom" aria-hidden="true"></span>
+    <span class="checkbox-label">Accessibility</span>
+  </label>
+</div>
+```
+
+- **`<label class="checkbox-option">` wraps each option.** The label makes the whole card clickable and gives the checkbox its accessible name (the `.checkbox-label` text). Don't use a `<div class="checkbox-option">` with a separate `<label for>`: clicks on the box itself then do nothing.
+- **`<input type="checkbox">` comes first,** then `<span class="checkbox-custom" aria-hidden="true"></span>` **immediately after it**. The checked, focus, and disabled styles use the `input ~ .checkbox-custom` sibling selector, so the span must follow the input inside the same label. Leave the span empty; `aria-hidden="true"` keeps its drawn checkmark out of the accessible name.
+- **`.checkbox-label` holds the visible text.** Use a `<span>` (a `<div>` inside a `<label>` is invalid HTML).
+- **Name the group:** `role="group"` with `aria-labelledby` pointing at the visible question.
+- `data-component="checkbox-group"` is optional; add it to get `checkbox-group:change` events (`detail.values`, `detail.labels`, `detail.count`). For graded multi-select questions, use a multiple-choice interaction with `multiple: true` instead.
 
 ### Interactive Image (Hotspots)
 

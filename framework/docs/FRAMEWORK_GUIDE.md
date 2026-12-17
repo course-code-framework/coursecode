@@ -626,6 +626,18 @@ Preview is **not** part of the build output. It is platform infrastructure, serv
 
 **Key principle:** `dist/` never contains preview/stub player assets. The `--export` flag produces a separate `course-preview/` folder for static hosting (Netlify, GitHub Pages). The stub player is generic — it wraps any course's `index.html` in an iframe with fake LMS APIs.
 
+#### Gating in Preview
+
+`shouldBypassGating()` (`framework/js/navigation/navigation-helpers.js`) is the single switch for slide locks, `blockNavigation`, and engagement requirements. In preview contexts (`isPreviewContext()`) it honours `?skipGating=true` and `window.__SCORM_PREVIEW_SKIP_GATING`; in non-production builds it also honours `environment.development.disableGating`. LMS-launched production builds never bypass.
+
+**Learner preview** turns all of those bypasses off while leaving the authoring tools (Edit, Debug, Config, Interactions, Guide) available. `isLearnerPreview()` is true when any of these is set:
+
+- `STUB_CONFIG.learnerPreview` on a same-origin parent (`generateStubPlayer({ learnerPreview: true })`, from `coursecode preview --learner-preview` and `coursecode preview --export --learner-preview`)
+- `?learnerPreview=true` on the course URL (the stub player forwards `?learnerPreview=true` from its own page URL, and writes the resolved value back to `STUB_CONFIG`)
+- `window.__COURSECODE_LEARNER_PREVIEW === true` (set by the stub player on frame load)
+
+The stub player then locks its Skip Gating toggle off, shows a "Learner preview" badge, and never sends the skip flag. Learner preview can only enforce gating, never relax it, so the switch is harmless outside a preview. It does not change the default preview (Skip Gating still defaults on), `dist/`, or packages. `window.__FORCE_GATING` remains the test-only override.
+
 ### Cloud Integration Architecture
 
 The universal build enables cloud platforms to assemble format-specific outputs **without running any framework build tools or user-uploaded code**:
@@ -690,7 +702,9 @@ Runs **in Node.js** during build (via `vite.framework-dev.config.js` `closeBundl
 
 **What it checks (no DOM needed):**
 - Course config validation (structure, objectives, gating conditions)
+- `branding.logo`: the same path rules as the runtime header (`framework/js/utilities/brand-logo.js`, `classifyLogoPath()`); unsafe paths and missing files under `course/assets/` are errors, remote `https://` logos a warning
 - CSS class validation via PostCSS — flags hallucinated class names
+- Checkbox option markup: a `.checkbox-option` with an `<input type="checkbox">` needs a sibling `<span class="checkbox-custom">` after the input (warning)
 - Schema-driven requirement validation from source templates
 - Duplicate interaction ID detection
 
@@ -1042,6 +1056,7 @@ audioManager.hasAudio();
 - **Progressive Intervention**: Show remedial content after N failures, restart course after M
 - **Auto-Linked Objectives**: Updates objective on submission based on score
 - **Unanswered Handling**: Confirmation modal or immediate submit (configurable)
+- **Results Explanations**: Opt-in `resultsDisplay.showExplanations` shows each question's `explanation` (or its outcome's `feedback` message) in the live results list. `resolveResultExplanation()` in `assessment/assessment-results.js` holds the rules: it needs `showQuestions`, and a wrong answer's explanation also needs `showIncorrectAnswers`. `AssessmentUI` renders the text escaped. Explanations are display-only: nothing is persisted, so resumed results (summary only) have none.
 
 ### Creation
 
@@ -1078,6 +1093,41 @@ eventBus.on('assessment:retake', ({ id, attemptNumber }) => { });
 | `responsive-structure.css` | App shell/header/footer/nav/audio responsive rules |
 | `framework.css` | Main import file, orchestrates all modules |
 
+### Theme Token Cascade
+
+**Inputs and resolved tokens.** Colors are split into author inputs and resolved tokens, so a course sets a brand color once and the framework decides per mode:
+
+| | Set by | Read by |
+|---|---|---|
+| `--brand-<name>`, `--brand-<name>-light-mode`, `--brand-<name>-dark-mode` (inputs) | Courses, on `:root` in `theme.css`. Never set in framework CSS | Only the palette lines in `design-tokens.css` (and `--auto-dark-*`) |
+| `--palette-<name>` (resolved) | Only `design-tokens.css`, once in `:root` (light) and once in `:root[data-theme="dark"]` | Every other token and component |
+
+Light: `--palette-blue: var(--brand-blue-light-mode, var(--brand-blue, #14213d))`. Dark: `var(--brand-blue-dark-mode, var(--auto-dark-blue, #6b8ec4))`. `--auto-dark-blue`, `--auto-dark-orange`, and `--auto-dark-charcoal` are derived in OKLCH from the brand input inside an `@supports` block (same hue; blue and orange lightness ≥ 0.68 with muted chroma raised up to 1.6x, capped at 0.16; charcoal mirrored to a light ink). When the input is unset the derived token is invalid at computed-value time and the `var()` falls back to the literal framework dark value, so no-customization output is unchanged. The other palette colors have no derived step. Keep framework defaults as the last literal fallback: `lib/theme-css.js` `readFrameworkPaletteDefaults()` reads them for the preview config panel.
+
+**Build transform.** `lib/theme-css.js` `transformThemeCss()` runs on `course/theme.css` in the Vite build, from the `transform` hook of `lib/vite-plugin-content-discovery.js` (the plugin every course `vite.config.js` already loads, so existing projects get it without a config change; preview watch builds included). It parses with PostCSS and classifies rules by exact selector (`:root`, `html`, optionally with one `[data-theme="dark"|"light"]`, or a bare `[data-theme=...]`); mixed selector lists, nested rules, and descendant selectors are left alone. It never rewrites selectors and never evaluates values:
+
+- root rules: `--palette-<name>` → `--brand-<name>` (legacy themes seed the derived dark colors)
+- light rules: `--palette-<name>` → `--brand-<name>-light-mode`
+- dark rules: `--palette-<name>` → `--brand-<name>-dark-mode`; every other custom property is marked `!important`, so a bare `[data-theme="dark"]` block (0,1,0) beats the framework dark block (0,2,0) regardless of its position relative to the course `:root`
+
+CSS injected at runtime (slide `<style>` tags, tests that append a `<style>`) is not transformed; e2e tests run their theme CSS through `transformThemeCss()` first.
+
+**Cascade.** `framework/index.html` loads `framework.css`, then `course/theme.css`. These blocks land on `<html>`, so specificity and source order decide which value wins:
+
+| Block | Selector | Specificity |
+|---|---|---|
+| Framework light tokens (`design-tokens.css`) | `:root` | 0,1,0 |
+| Framework dark tokens (`design-tokens.css`) | `:root[data-theme="dark"]` | 0,2,0 |
+| Layout dark header pair (`article.css`, `traditional.css`) | `[data-layout="…"][data-theme="dark"]` | 0,2,0, loads later |
+| Course light tokens (`theme.css`) | `:root` | 0,1,0, loads later |
+| Course dark tokens (`theme.css`) | `:root[data-theme="dark"]`, or bare `[data-theme="dark"]` with `!important` from the build | 0,2,0 or important, loads later |
+
+- Keep the framework dark block on `:root[data-theme="dark"]`. As a bare `[data-theme="dark"]` (0,1,0), it loses to the course's later `:root`, and light surface or text values (for example a cream `--bg-page`) leak into dark mode. Palette colors don't depend on this (courses set inputs), but every other token does. `tests/framework/theme-cascade.test.js` and `tests/e2e/theme-dark-cascade.e2e.test.js` cover this.
+- Don't set `--brand-*` in framework CSS, and don't set `--palette-*` anywhere except the two palette blocks in `design-tokens.css`; the tests check both.
+- The dark block sets `--header-bg` and `--header-text` as a pair, and layouts with their own header background add a `[data-layout="…"][data-theme="dark"]` rule for `--header-bg`. Dark mode therefore never mixes a course's light-mode `--header-bg` with the dark theme's header text.
+- The `[data-high-contrast="true"]` block in `accessibility.css` (0,1,0) loses to the framework dark block for the tokens both set (text colors, `--focus-ring-color`, shadows, `--bg-overlay`), so in dark mode with high contrast on, text keeps the dark theme's light colors. The theme transform only touches course dark blocks, which already outranked it as `:root[data-theme="dark"]`; light mode and high contrast are unchanged.
+- Rules that set tokens on descendants (`.course-header`, `.sidebar`, layout-scoped `#sidebar-toggle`) are unaffected: a declaration on the element itself always beats an inherited value.
+
 ### Layout System
 
 CSS-only layouts controlled via `data-layout` attribute on `<html>`. Files in `framework/css/layouts/`:
@@ -1094,6 +1144,14 @@ CSS-only layouts controlled via `data-layout` attribute on `<html>`. Files in `f
 > **Note:** Canvas only strips CSS (`all: revert` on `#slide-container`). All JS infrastructure — navigation, gating, interactions, engagement tracking, and LMS drivers — remains fully functional.
 
 Set via `layout` in `course-config.js`. The `main.js` automatically applies the attribute from config.
+
+#### Layout Theme Tokens
+
+A layout's default for a theme token (`--header-bg`, `--header-text`, header control tints) goes on `[data-layout="<name>"]`, which matches `<html>` with the same specificity as `:root`. Its dark-mode `--header-bg` goes on `[data-layout="<name>"][data-theme="dark"]` (see Theme Token Cascade). `course/theme.css` loads after `framework.css`, so a theme's `:root` value then overrides the layout default. Don't declare these tokens on `.course-header` or other descendants: an element-level declaration hides the theme's `:root` value. Derive tints from the token they belong to (for example `color-mix(in srgb, var(--header-text) 10%, transparent)`) so they follow an override. Header-style variants (`[data-header-style]`) set tokens on `.course-header` on purpose, because they are explicit opt-ins.
+
+#### Foreground (`on-*`) Tokens
+
+Text and icons on a filled semantic color use that color's `--color-on-*` token, never `--color-white` or `--color-gray-900`. Dark mode inverts the palette, so those gray and white tokens swap. `--color-on-secondary` is set on `:root` in `design-tokens.css`. It has a static fallback, and an `@supports` block that picks black or white from the WCAG luminance of `--color-secondary` (it switches at Y = 0.1791, giving at least 4.58:1). A gradient behind on-secondary text must stay inside the secondary family and move away from the foreground (`--gradient-secondary`). A gradient from primary to secondary has no single foreground that passes on both ends. Don't add `--color-on-*` overrides to the `[data-theme="dark"]` block. `tests/framework/branding-theme-css.test.js` checks the threshold math and which components use the token. `tests/e2e/theme-variants.e2e.test.js` checks computed colors.
 
 ### Responsive CSS Ownership
 
@@ -1228,6 +1286,10 @@ export function createExampleQuestion(config) {
   return question;
 }
 ```
+
+Author `feedback: { correct, incorrect }` messages: built-ins pick the message for the outcome with `resolveFeedbackMessage(feedback, outcome, builtInMessage)` from `interaction-base.js` (internal, not part of `interactionHelpers`) and show it with `displayFeedback()`, which escapes it.
+
+Drag-drop also marks misplaced cards on a practice Check Answer: `checkAnswer()` passes `evaluate().results` to `markIncorrectPlacements()` (`.placement-incorrect`, `data-placement="incorrect"`, a ✗ icon and `.sr-only` text), but only when the instance isn't `controlled`, so assessments never reveal per-card correctness. Marks are cleared by Reset, `setResponse()` and a new check; `createDroppedItem()` strips the mark, so a moved card starts unmarked.
 
 ### Public Plugin Helpers
 

@@ -35,18 +35,59 @@ export function isPreviewContext() {
 }
 
 /**
+ * Whether the course is running in learner preview: the preview behaves like a
+ * learner launch, so slide locks and engagement requirements are enforced even
+ * when authoring tools are open, `environment.development.disableGating` is
+ * true, or a skip-gating switch is set.
+ *
+ * Turned on by any of:
+ * - `coursecode preview --learner-preview` (the stub player's
+ *   `STUB_CONFIG.learnerPreview`, read from a same-origin parent window)
+ * - `?learnerPreview=true` on the preview page (forwarded to the course URL)
+ * - `window.__COURSECODE_LEARNER_PREVIEW === true` (set by the stub player)
+ *
+ * Learner preview can only turn gating on, never off, so honouring it outside
+ * a preview changes nothing: LMS-launched production builds never bypass gating.
+ * @returns {boolean}
+ */
+export function isLearnerPreview() {
+    if (typeof window === 'undefined') return false;
+    if (window.__COURSECODE_LEARNER_PREVIEW === true) return true;
+
+    try {
+        const value = new URLSearchParams(window.location?.search || '').get('learnerPreview');
+        if (value === 'true' || value === '1') return true;
+    } catch (_error) {
+        // Ignore malformed locations
+    }
+
+    try {
+        // Cross-origin parents (LMS players) throw here
+        return window.parent !== window && window.parent?.STUB_CONFIG?.learnerPreview === true;
+    } catch (_error) {
+        return false;
+    }
+}
+
+/**
  * Checks if gating should be bypassed.
  * 
  * Bypass conditions (any of):
  * 1. Development mode + disableGating config = true
  * 2. URL parameter ?skipGating=true (preview contexts only, e.g. static preview exports)
  * 3. Global flag window.__SCORM_PREVIEW_SKIP_GATING (set by stub player; preview contexts only)
+ *
+ * Never bypassed in learner preview (see isLearnerPreview) or when
+ * window.__FORCE_GATING is set.
  * 
  * @returns {boolean} True if gating should be bypassed
  */
 export function shouldBypassGating() {
     // Test override: force gating on regardless of other flags
     if (window.__FORCE_GATING === true) return false;
+
+    // Learner preview enforces locks the way a learner would meet them
+    if (isLearnerPreview()) return false;
 
     // Preview-only switches. Never honoured in a production build delivered
     // through an LMS (see isPreviewContext).

@@ -18,6 +18,10 @@ export interface ContentDiscoveryOptions {
   [key: string]: unknown
 }
 
+/**
+ * Vite plugin: slide `data-edit-path` injection, preview content manifest,
+ * document gallery manifest, and the `course/theme.css` theme-input transform.
+ */
 export default function contentDiscoveryPlugin(options?: ContentDiscoveryOptions): Plugin
 
 /** Inject `data-edit-path` attributes into a slide template literal body. */

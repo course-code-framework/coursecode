@@ -133,6 +133,7 @@
     "node-pptx-parser": "^1.0.1",
     "pdf2json": "^4.0.3",
     "pdf2md": "^1.0.2",
+    "postcss": "^8.5.32",
     "puppeteer-core": "^25.16.0",
     "vite-plugin-singlefile": "^2.3.3",
     "ws": "^8.21.0"

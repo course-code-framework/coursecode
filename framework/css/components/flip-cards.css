@@ -239,7 +239,7 @@
 .flip-card-back.bg-secondary {
   background-color: var(--color-secondary);
   border-color: var(--color-secondary);
-  color: var(--color-text); /* Secondary is usually light/yellow */
+  color: var(--color-on-secondary);
 }
 
 /* Variant: Dark Color */

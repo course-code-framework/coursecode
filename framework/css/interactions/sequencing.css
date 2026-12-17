@@ -140,7 +140,7 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   background: var(--color-secondary);
-  color: var(--color-gray-900);
+  color: var(--color-on-secondary);
   border: var(--border-width-md) solid transparent;
   border-radius: var(--radius-2xl);
   cursor: grab;
@@ -260,6 +260,15 @@
 /* ============================================================================
    FEEDBACK STATES
    ============================================================================ */
+
+/* Feedback states leave the secondary fill (surface shows through), so the
+   text switches from --color-on-secondary back to the surface text color. */
+.correct-sequence .sequence-item,
+.sequence-item.correct,
+.incorrect-sequence .sequence-item,
+.sequence-item.incorrect {
+  color: var(--text-primary);
+}
 
 /* Correct sequence feedback */
 .correct-sequence .sequence-item,

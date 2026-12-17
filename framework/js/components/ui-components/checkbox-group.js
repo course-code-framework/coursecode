@@ -6,10 +6,26 @@
 export const schema = {
     type: 'checkbox-group',
     description: 'Group of checkboxes with aggregated value tracking',
-    example: `<div data-component="checkbox-group" class="checkbox-group">
-  <div class="checkbox-option"><input type="checkbox" value="html" id="cb-html" checked><label for="cb-html" class="checkbox-label">HTML &amp; CSS</label></div>
-  <div class="checkbox-option"><input type="checkbox" value="js" id="cb-js"><label for="cb-js" class="checkbox-label">JavaScript</label></div>
-  <div class="checkbox-option"><input type="checkbox" value="a11y" id="cb-a11y"><label for="cb-a11y" class="checkbox-label">Accessibility</label></div>
+    // Markup contract (see COURSE_AUTHORING_GUIDE.md "Checkbox Group"): each option is a
+    // <label class="checkbox-option"> holding the input, then an empty
+    // span.checkbox-custom (the visible box; the native input is hidden), then
+    // span.checkbox-label (the accessible name).
+    example: `<div data-component="checkbox-group" class="checkbox-group" role="group" aria-label="Topics">
+  <label class="checkbox-option">
+    <input type="checkbox" name="topics" value="html" checked>
+    <span class="checkbox-custom" aria-hidden="true"></span>
+    <span class="checkbox-label">HTML &amp; CSS</span>
+  </label>
+  <label class="checkbox-option">
+    <input type="checkbox" name="topics" value="js">
+    <span class="checkbox-custom" aria-hidden="true"></span>
+    <span class="checkbox-label">JavaScript</span>
+  </label>
+  <label class="checkbox-option">
+    <input type="checkbox" name="topics" value="a11y">
+    <span class="checkbox-custom" aria-hidden="true"></span>
+    <span class="checkbox-label">Accessibility</span>
+  </label>
 </div>`,
     properties: {},
     structure: {
