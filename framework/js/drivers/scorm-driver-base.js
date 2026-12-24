@@ -111,6 +111,20 @@ export class ScormDriverBase {
     }
 
     /**
+     * Writes the newest state while the page is asked whether it may close. An
+     * API that sends its calls to another page (a SCORM proxy) can't deliver
+     * them on pagehide any more; that page then commits and ends the session.
+     *
+     * No commit here: pagehide commits, and an LMS that saves without waiting
+     * (ILIAS, Moodle while a page closes) could store the two out of order. The
+     * learner may still stay, so the session stays open.
+     * @param {function(): void} stage - Writes the newest state to this driver
+     */
+    saveBeforeUnload(stage) {
+        if (this._isConnected && !this._isTerminated) stage();
+    }
+
+    /**
      * Synchronous best-effort commit and termination for pagehide.
      * StateManager writes the latest suspend_data and exit mode immediately
      * before this call. SCORM API calls are synchronous, so the session is

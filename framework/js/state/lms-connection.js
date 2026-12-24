@@ -370,8 +370,8 @@ class LMSConnection {
             }
         };
 
-        // A driver that reaches the LMS through another page can't save once the
-        // pages are being hidden, so it saves while they are asked to close.
+        // Calls that reach the LMS through another page don't arrive once the
+        // pages are being hidden, so save while they are asked to close.
         window.addEventListener('beforeunload', () => {
             if (!this.isTerminated) this.driver?.saveBeforeUnload?.(stageState);
         });

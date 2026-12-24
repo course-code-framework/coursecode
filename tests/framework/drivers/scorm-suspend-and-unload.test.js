@@ -115,6 +115,28 @@ describe('SCORM emergencySave on pagehide', () => {
         expect(driver.isTerminated()).toBe(true);
     });
 
+    it.each([
+        ['SCORM 1.2', () => new Scorm12Driver()],
+        ['SCORM 2004', () => new Scorm2004Driver()]
+    ])('%s writes the newest state on beforeunload, without a commit, while the session is open', (_label, createDriver) => {
+        const driver = createDriver();
+        driver._scorm = createScorm();
+        const stage = vi.fn();
+
+        driver.saveBeforeUnload(stage);
+        expect(stage).not.toHaveBeenCalled(); // not connected yet
+
+        driver._isConnected = true;
+        driver.saveBeforeUnload(stage);
+        expect(stage).toHaveBeenCalledOnce();
+        expect(driver._scorm.save).not.toHaveBeenCalled();
+        expect(driver.isTerminated()).toBe(false);
+
+        driver.emergencySave();
+        driver.saveBeforeUnload(stage);
+        expect(stage).toHaveBeenCalledOnce();
+    });
+
     it('still terminates when the emergency commit fails, then reports the failure', () => {
         const driver = new Scorm12Driver();
         driver._isConnected = true;
