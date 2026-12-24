@@ -187,12 +187,12 @@ describe(`${lms.name}, ${lms.format}`, () => {
 
         const again = await open(learner, activities.exam);
         await leave(again.page);
-        const kept = await recorded(learner, activities.exam, record => record.totalSeconds > passed.totalSeconds);
-        console.log('REOPENED', JSON.stringify(kept));
+        await sleep(3000); // Moodle opens a passed course for review and adds no time to wait for
+        const kept = await recorded(learner, activities.exam, () => true);
         expect(kept).toMatchObject({ status: STATUS.passed, score: '100', grade: lms.grades.passed });
         expect(kept.interactions).toHaveLength(passed.interactions.length);
         const third = await open(learner, activities.exam);
-        await third.course.goTo('exam', 'prev');
+        await third.course.goTo('exam');
         expect(await third.course.text('#exam-container')).toMatch(/Passed[\s\S]*100%/);
     });
 
