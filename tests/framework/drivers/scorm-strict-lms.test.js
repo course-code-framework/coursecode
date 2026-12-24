@@ -64,6 +64,27 @@ describe('SCORM 1.2 initial lesson_status', () => {
     });
 });
 
+describe('SCORM 2004 initial completion_status', () => {
+    it.each(['unknown', 'not attempted'])('reports incomplete at launch instead of "%s"', async (status) => {
+        const scorm = createScorm({ data: { 'cmi.completion_status': status, 'cmi.entry': 'ab-initio' } });
+        const driver = withScorm(new Scorm2004Driver(), scorm);
+        await driver.initialize();
+        expect(scorm.data['cmi.completion_status']).toBe('incomplete');
+        expect(driver.getCompletion()).toBe('incomplete');
+    });
+
+    it.each(['completed', 'incomplete'])('leaves an existing "%s" status alone', async (status) => {
+        const scorm = createScorm({ data: { 'cmi.completion_status': status } });
+        await withScorm(new Scorm2004Driver(), scorm).initialize();
+        expect(scorm.set).not.toHaveBeenCalled();
+    });
+
+    it('still launches when the LMS rejects the initial status', async () => {
+        const scorm = createScorm({ reject: () => true });
+        await expect(withScorm(new Scorm2004Driver(), scorm).initialize()).resolves.toBe(true);
+    });
+});
+
 describe('SCORM 2004 unset values', () => {
     it('treats uninitialized suspend_data (403) as no saved state', async () => {
         const scorm = createScorm({ data: { 'cmi.entry': 'resume' }, uninitializedCode: 403 });

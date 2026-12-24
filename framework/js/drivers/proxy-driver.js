@@ -588,7 +588,8 @@ export class ProxyDriver {
             this._cache.entry = results.entry || '';
         }
 
-        if (is12 && this._cache.completion === 'not attempted') {
+        const unreported = is12 ? ['not attempted'] : ['not attempted', 'unknown'];
+        if (unreported.includes(this._cache.completion)) {
             await this._markAttemptIncomplete();
         }
 
@@ -662,15 +663,17 @@ export class ProxyDriver {
     /**
      * SCORM 1.2 LMSs change a lesson_status still at "not attempted" to
      * "completed" on LMSFinish, which would complete the course for a learner
-     * who only opened it.
+     * who only opened it. SCORM 2004 LMSs record "unknown", so their reports
+     * can't tell a learner who has started from one with no data.
      */
     async _markAttemptIncomplete() {
+        const key = this._isScorm12() ? 'cmi.core.lesson_status' : 'cmi.completion_status';
         try {
-            const result = await this._sendMessage('SetValue', 'cmi.core.lesson_status', 'incomplete');
+            const result = await this._sendMessage('SetValue', key, 'incomplete');
             if (result !== true && result !== 'true') throw new Error('LMS rejected the value');
             this._cache.completion = 'incomplete';
         } catch (error) {
-            logger.warn('ProxyDriver: Could not set the initial lesson_status to incomplete', {
+            logger.warn('ProxyDriver: Could not set the initial status to incomplete', {
                 domain: 'scorm-proxy',
                 operation: 'markAttemptIncomplete',
                 error: error.message

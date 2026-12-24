@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Resume after a crash:** If the browser crashed, lost power or was closed by the system, SCORM LMSs restarted the learner at the first slide although their progress was saved. The course now asks to resume from launch. The same fixes a reload that loads faster than the LMS saves.
+- **Unfinished courses in SCORM 2004** were recorded with completion "unknown" until the last slide. They are now "incomplete" from launch, as in SCORM 1.2.
 - **True/false questions in SCORM 1.2** were reported with an empty ID, so LMSs rejected or misfiled them.
 - **Practice questions with several answers:** Multi-select and fill-in answers were reported as raw JSON. They now use the format of their type, such as `mars[,]venus` (`mars,venus` in SCORM 1.2).
 - **Several learner comments in SCORM 1.2** ran together in LMSs that append them, such as Moodle. Each now starts on a new line.
