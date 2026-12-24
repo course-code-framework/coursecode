@@ -559,7 +559,7 @@ All error events follow the standardized shape:
 
 - **Critical awaited work** (assessment submission, completion, explicit flush/terminate): log or clean up, then re-throw so the caller cannot treat the operation as successful.
 - **Detached background work** (debounced commits): do not create an unhandled rejection. Log with structured context, preserve dirty state, and retry or emit an actionable domain event.
-- **Unload/pagehide work**: the browser is leaving and cannot await a recovery path. Use the driver's best-effort unload transport and log any synchronous or asynchronous failure with structured context; do not re-throw into the abandoned event handler.
+- **Unload/pagehide work**: the browser is leaving and cannot await a recovery path. SCORM courses write their newest state on `beforeunload` (the session stays open, nothing is scored) for LMS APIs that pass calls to another page, then commit and end the session on `pagehide`. Use the driver's best-effort unload transport and log any synchronous or asynchronous failure with structured context; do not re-throw into the abandoned event handler.
 - **Expected capability probes**: a documented unsupported optional LMS field may degrade to a conservative default. Do not suppress failures for required resume, completion, score, or assessment fields.
 
 Critical-path example:

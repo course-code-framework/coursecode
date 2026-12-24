@@ -247,7 +247,7 @@ describe('LMSConnection diagnostics and compatibility', () => {
         expect(stage).toHaveBeenCalledOnce();
         expect(conn.driver.emergencySave).not.toHaveBeenCalled();
 
-        conn.driver = createDriverStub(); // SCORM packages save on pagehide
+        conn.driver = createDriverStub(); // Saves on pagehide only
         beforeunload();
         expect(stage).toHaveBeenCalledOnce();
     });

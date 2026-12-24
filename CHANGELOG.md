@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-24
+
+### Fixed
+- **Answers typed just before closing** are kept when a SCORM course runs through a proxy such as CourseCode Cloud's SCORM Proxy. The course now writes its newest state when the page is asked to close. Rebuild the course to get this.
+
 ## [0.6.1] - 2026-12-24
 
 Courses are now tested in real Moodle and ILIAS sites and a real cmi5 player. Most fixes below come from those tests. Exported courses need a rebuild to get them.

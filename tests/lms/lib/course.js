@@ -72,8 +72,25 @@ export class Course {
                 await new Promise(resolve => { setTimeout(resolve, 50); });
             }
         });
+        await this.#settled(element);
         await element.click();
         await element.dispose();
+    }
+
+    /**
+     * Waits until the element stays where it is on the page. When the course runs
+     * on another site than the LMS, the LMS page scrolls only after it is free
+     * again, for example from saving. A click before then lands beside the target.
+     */
+    async #settled(element) {
+        for (let last = null, read = 0; read < 60; read++) {
+            const { x, y } = await element.boundingBox() ?? {};
+            if (last === `${x},${y}`) return;
+            last = `${x},${y}`;
+            await this.page.evaluate(() => new Promise(resolve => {
+                requestAnimationFrame(() => requestAnimationFrame(resolve));
+            }));
+        }
     }
 
     has(selector) {
