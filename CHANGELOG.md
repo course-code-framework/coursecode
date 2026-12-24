@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+**Proxy packages** (rebuild the course and re-upload every proxy package)
+- **Packages start again:** The bundled `pipwerks.js` could not run in a browser, so the course never connected to the LMS.
+- **Closing the window** keeps the last changes, the browser's Back button starts a new session, and no session ends without a status.
+- **Course not loading:** The package offers "Try again", and calls wait up to 30 seconds for a slow LMS.
+
+**LMS reporting**
+- **A pass is kept when a finished course is reopened:** Complete & Exit ended the attempt in SCORM 2004, so an LMS such as ILIAS started the next visit from nothing and could replace the pass with incomplete. The course now stays resumable; Restart Course still starts over.
+- **Resume after a crash:** If the browser crashed, lost power or was closed by the system, SCORM LMSs restarted the learner at the first slide although their progress was saved. The course now asks to resume from launch.
+- **Unfinished courses in SCORM 2004** were recorded with completion "unknown" until the last slide. They are now "incomplete" from launch, as in SCORM 1.2.
+- **True/false questions in SCORM 1.2** were reported with an empty ID, so LMSs rejected or misfiled them.
+- **Practice questions with several answers:** Multi-select and fill-in answers were reported as raw JSON. They now use the format of their type, such as `mars[,]venus` (`mars,venus` in SCORM 1.2).
+- **Several learner comments in SCORM 1.2** ran together in LMSs that append them, such as Moodle. Each now starts on a new line.
+- **Completed and passed are kept** when a learner returns and the saved answers are missing, because they didn't fit in the LMS or the course was updated. Before, the last slide reported the course as incomplete.
+- **Failed without an attempt:** Opening a required assessment on the last slide and leaving without submitting it no longer reports the learner as failed (all formats).
+- **cmi5 without a mastery score:** When the LMS sends an empty `masteryScore`, the course's own passing score decides. Before, every score was reported as Passed, and a course without an assessment never reported Passed.
+- **cmi5 comments** are no longer refused by the LMS because of their time format.
+- **cmi5 over plain HTTP:** Closing the tab now ends the session and keeps the result.
+- **cmi5 results are not sent twice** when the LMS stored a result but its answer was lost, or when the learner closed the tab right after finishing.
+- **cmi5 when the tab closes:** Progress is saved before the session ends, so an LMS can't refuse it.
+- **cmi5 reload and restart:** Reloading the page tells the learner to launch the course again. Restart Course returns to the LMS, and the next launch starts over; the failed attempt is reported first. Before, both ended in an initialization error.
+- **cmi5 answers** are sent in order, and together after an exam instead of one request per question.
+- **Course rating:** The completion dialog had a Check Answer button that reported the rating twice, and hid the fifth star.
+
 ## [0.6.0] - 2026-12-24
 
 ### Changed

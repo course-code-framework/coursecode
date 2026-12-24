@@ -1,0 +1,102 @@
+name: LMS Tests
+
+# Runs a course in real LMSs and checks what they recorded. See tests/lms/README.md.
+on:
+  pull_request:
+    paths: &paths
+      - '.github/workflows/lms-tests.yml'
+      - 'tests/lms/**'
+      - 'tests/vitest.lms.config.js'
+      - 'framework/js/drivers/**'
+      - 'framework/js/state/**'
+      - 'framework/js/app/**'
+      - 'framework/js/assessment/**'
+      - 'framework/js/components/interactions/**'
+      - 'framework/js/core/**'
+      - 'framework/js/managers/**'
+      - 'framework/js/navigation/**'
+      - 'framework/js/validation/**'
+      - 'framework/js/vendor/**'
+      - 'lib/build*.js'
+      - 'lib/manifest/**'
+      - 'lib/proxy-templates/**'
+      - 'schemas/**'
+      - 'template/vite.config.js'
+      - 'package-lock.json'
+  push:
+    branches: [main]
+    paths: *paths
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lms-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lms:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Moodle, SCORM 1.2
+            id: moodle
+            lms: moodle
+            format: scorm1.2
+          - name: Moodle, SCORM 1.2 standard mode
+            id: moodle-standard
+            lms: moodle
+            format: scorm1.2
+            standard: 1
+          - name: ILIAS, SCORM 2004
+            id: ilias
+            lms: ilias
+            format: scorm2004
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the course packages
+        run: node tests/lms/build-course.js ${{ matrix.format }}
+
+      - name: Install the LMS
+        run: tests/lms/${{ matrix.lms }}/install.sh
+        env:
+          MOODLE_SCORM_STANDARD: ${{ matrix.standard || 0 }}
+
+      - name: Test
+        run: npm run test:lms
+        env:
+          LMS: ${{ matrix.lms }}
+
+      - name: Collect LMS logs
+        if: failure()
+        run: |
+          mkdir -p tests/lms/.work/artifacts
+          docker compose --file tests/lms/${{ matrix.lms }}/compose.yml logs --timestamps > tests/lms/.work/artifacts/lms.log
+
+      - name: Upload screenshots, logs and packages
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.id }}
+          path: |
+            tests/lms/.work/artifacts
+            tests/lms/.work/packages
+          include-hidden-files: true

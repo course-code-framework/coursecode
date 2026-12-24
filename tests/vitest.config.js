@@ -19,6 +19,7 @@ export default defineConfig({
         exclude: [
             'tests/cloud-integration.test.js',
             'tests/e2e/**',           // E2E tests have their own config
+            'tests/lms/**',           // Need a real LMS, see tests/lms/*/README.md
         ],
         testTimeout: 10000,
         coverage: {

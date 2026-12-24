@@ -269,7 +269,46 @@ describe('checkCompletion()', () => {
         expect(mocks.stateManager.reportCompletion).toHaveBeenCalledWith('incomplete');
     });
 
+    it('reports no success status while the learner has only opened the assessment', async () => {
+        mocks.navigationActions.isOnLastSlide.mockReturnValue(true);
+        mocks.courseHelpers.getSlidesByType.mockResolvedValue([{ assessmentId: 'exam-1' }, { assessmentId: 'exam-2' }]);
+        mocks.courseHelpers.getAssessmentConfigs.mockResolvedValue(new Map(['exam-1', 'exam-2'].map(id =>
+            [id, { completionRequirements: { requireSubmission: true, requirePass: true } }]
+        )));
+        const submitted = new Set();
+        const passed = new Set();
+        mocks.assessmentManager.meetsCompletionRequirements.mockImplementation((id, { requireSubmission, requirePass }) =>
+            (!requireSubmission || submitted.has(id)) && (!requirePass || passed.has(id)));
+
+        await checkCompletion();
+        expect(mocks.stateManager.reportSuccess).toHaveBeenLastCalledWith('unknown');
+
+        submitted.add('exam-1');
+        passed.add('exam-1');
+        await checkCompletion();
+        expect(mocks.stateManager.reportSuccess).toHaveBeenLastCalledWith('unknown');
+
+        passed.delete('exam-1');
+        await checkCompletion();
+        expect(mocks.stateManager.reportSuccess).toHaveBeenLastCalledWith('failed');
+    });
+
     // ── No assessments require passing → automatic success ───────────────────
+
+    it('keeps the result in the LMS when the saved answers were lost', async () => {
+        mocks.navigationActions.isOnLastSlide.mockReturnValue(true);
+        mocks.stateManager.getCompletion.mockReturnValue('completed');
+        mocks.stateManager.getSuccess.mockReturnValue('passed');
+        mocks.courseHelpers.getSlidesByType.mockResolvedValue([{ id: 'exam', assessmentId: 'exam' }]);
+        mocks.courseHelpers.getAssessmentConfigs.mockResolvedValue(new Map([
+            ['exam', { completionRequirements: { requireSubmission: true, requirePass: true } }]
+        ]));
+        mocks.assessmentManager.meetsCompletionRequirements.mockReturnValue(false);
+
+        expect(await checkCompletion()).toBe(true);
+        expect(mocks.stateManager.reportCompletion).toHaveBeenCalledWith('completed');
+        expect(mocks.stateManager.reportSuccess).toHaveBeenCalledWith('passed');
+    });
 
     it('should set success=passed when completed and no assessments require passing', async () => {
         mocks.navigationActions.isOnLastSlide.mockReturnValue(true);

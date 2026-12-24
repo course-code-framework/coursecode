@@ -7,6 +7,7 @@ export default [
             'framework/dist/**',
             'node_modules/**',
             'coverage/**',
+            'tests/lms/**/.work/**',
             '*.min.js',
             '**/vendor/**',
             'docs/**',

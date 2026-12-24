@@ -80,12 +80,29 @@ class StateManager {
         }
 
         lmsConnection.setupLifecycleHandlers();
+        this._markResumable();
 
         // Initialize xAPI service — no-op for SCORM drivers (they don't implement xAPI methods)
         xapiStatementService.initialize(lmsConnection.getDriver());
 
         logger.debug('[StateManager] LMS connection established');
         return true;
+    }
+
+    /**
+     * Asks the LMS to resume this attempt, from the start of the session. If the
+     * browser crashes no exit is reported, and without this the LMS starts the
+     * learner at the first slide although it holds their bookmark and answers.
+     * @private
+     */
+    _markResumable() {
+        try {
+            lmsConnection.setExitMode('suspend');
+        } catch (error) {
+            logger.warn(`[StateManager] LMS refused the exit mode at launch: ${error.message}`, {
+                domain: 'state', operation: 'initializeConnection'
+            });
+        }
     }
 
     // =================================================================
@@ -191,6 +208,9 @@ class StateManager {
         this._assertNotTerminated('Cannot clear data after termination.');
 
         logger.debug('[StateManager] Resetting learner progress for course restart');
+
+        // The failed attempt that led to the restart still counts
+        await lmsConnection.reportHeldResult();
 
         // Native CMI arrays are append-only and cannot be deleted, but their
         // objective status can be returned to a neutral state. Historical
@@ -344,8 +364,15 @@ class StateManager {
         return await this.terminate();
     }
 
+    /** Whether the course can start over by reloading the page. In cmi5 the learner must launch it again. */
+    canReload() {
+        return !lmsConnection.getCapabilities().isSingleUseLaunch;
+    }
+
     /**
-     * Exits with 'normal' status (course is finished).
+     * Exits a finished course. Also with 'suspend': a normal exit ends a SCORM 2004
+     * attempt, so the next visit would start empty and could replace a pass with
+     * incomplete.
      */
     async exitCourseComplete() {
         this._assertInitialized();
@@ -355,8 +382,8 @@ class StateManager {
         await this._commits.flush();
         this._reportSessionTime();
 
-        logger.debug('[StateManager] Exiting course with normal status');
-        lmsConnection.setExitMode('normal');
+        logger.debug('[StateManager] Exiting finished course');
+        lmsConnection.setExitMode('suspend');
         return await this.terminate();
     }
 

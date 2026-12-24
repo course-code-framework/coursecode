@@ -193,9 +193,15 @@ When using cmi5 format, the framework automatically sends rich xAPI statements:
 | Assessment submitted | `completed` | Score, pass/fail, duration, attempt# |
 | Learner comment | `commented` | Comment text |
 
-**Passed and Failed:** cmi5 allows one of the two per session, one Passed per registration, and never Failed after Passed. The driver sends Passed as soon as it is earned, and holds Failed until the session ends so a retake in the same session can still pass. Once Passed was sent, a later failing score is not reported; a Passed whose delivery is unconfirmed is sent again instead. Every session with a new failed attempt reports its own Failed. A visit that only re-evaluates the course status reports nothing. Preview follows the same rules.
+**Passed and Failed:** cmi5 allows one of the two per session, one Passed per registration, and never Failed after Passed. The driver sends Passed as soon as it is earned, and holds Failed until the session ends so a retake in the same session can still pass. Once Passed was sent, a later failing score is not reported; a Passed whose delivery is unconfirmed still stands. Every session with a new failed attempt reports its own Failed. A visit that only re-evaluates the course status reports nothing. Preview follows the same rules.
 
-**LRS outages:** If the LRS refuses or doesn't answer Completed, Passed or Failed, the driver keeps them pending in the saved state, retries with increasing delays (2 seconds up to 60), and emits `lms:gradePending`. Exit makes a last attempt, warns the learner, and lets them leave (the return to the LMS waits 6 seconds so the warning can be read); the next launch sends what is pending. Exit is still blocked when the learner's *state* can't be saved.
+**LRS outages:** If the LRS refuses or doesn't answer Completed, Passed or Failed, the driver keeps them pending in the saved state, retries with increasing delays (2 seconds up to 60), and emits `lms:gradePending`. Exit makes a last attempt, warns the learner, and lets them leave (the return to the LMS waits 6 seconds so the warning can be read); the next launch sends what is pending. Exit is still blocked when the learner's *state* can't be saved. A resend in the same session repeats the same statement (same ID), so an LRS whose answer was lost doesn't store it twice. The next launch looks the ID up before sending the outcome again.
+
+**One launch per URL:** A cmi5 launch URL works once. Reloading the page ends the session and asks the learner to launch the course again. *Restart Course* clears the progress and returns to the LMS; the next launch starts over.
+
+**Closing the tab:** The driver sends waiting detail statements and the saved state first, and the outcomes with Terminated last, because an LMS refuses anything after Terminated.
+
+`tests/lms/cmi5/` checks all this against a real player and LRS.
 
 **LMS Launch Data:** cmi5 exposes `masteryScore` and `moveOn` from LMS launch parameters. If the LMS sets `masteryScore`, it overrides the course's configured `passingScore` for assessments.
 

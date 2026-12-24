@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import Cmi5 from '@xapi/cmi5';
-import { Cmi5Driver } from '../../../framework/js/drivers/cmi5-driver.js';
+import { classifyCmi5InitializationError, Cmi5Driver } from '../../../framework/js/drivers/cmi5-driver.js';
 
 // Exercises the REAL @xapi/cmi5 library (not a mock) so the driver is held to
 // the library's own mastery-score check: pass() throws "Learner has not met
@@ -128,6 +128,142 @@ describe('cmi5 outcomes against the real @xapi/cmi5 mastery check', () => {
     });
 });
 
+describe('an LMS that sends masteryScore: null', () => {
+    it('is treated as having none: the course decides, and a scoreless Passed is sent', async () => {
+        const { driver, statements, verbs } = await createDriverWithRealLibrary({ masteryScore: null });
+        driver._dropEmptyMasteryScore();
+        driver.reportScore({ scaled: 0.4 });
+        driver.reportSuccess('failed');
+        await driver._flushOutcomeStatements({ final: true });
+        expect(verbs()).toEqual(['failed']);
+        expect(statements[0].context).not.toHaveProperty('extensions');
+
+        const passing = await createDriverWithRealLibrary({ masteryScore: null });
+        passing.driver._dropEmptyMasteryScore();
+        passing.driver.reportSuccess('passed');
+        await passing.driver._flushOutcomeStatements();
+        expect(passing.verbs()).toEqual(['passed']);
+    });
+});
+
+describe('cmi5 launch that was used before', () => {
+    it('tells the learner to launch again when the fetch URL gives no token, as after a page reload', async () => {
+        const driver = new Cmi5Driver();
+        driver._cmi5 = new Cmi5(PARAMETERS);
+        driver._cmi5.getAuthTokenFromLMS = vi.fn().mockResolvedValue(undefined);
+        driver._requireAuthToken();
+        const error = await driver._cmi5.initialize().catch(reason => reason);
+        expect(classifyCmi5InitializationError(error)).toMatchObject({ category: 'session_expired', userFacing: true });
+    });
+});
+
+describe('outcomes sent while the page closed', () => {
+    const UNCONFIRMED = { complete: true, completeId: 'id-completed', result: 'failed', score: 0.4, resultId: 'id-failed' };
+
+    async function nextLaunch(getStatement) {
+        const launched = await createDriverWithRealLibrary({ masteryScore: undefined });
+        const { driver, cmi5 } = launched;
+        cmi5.xapi.getStatement = vi.fn(getStatement);
+        Object.assign(driver, {
+            _unconfirmedOutcomes: UNCONFIRMED, _resultPending: true,
+            _completionStatus: 'completed', _successStatus: 'failed', _score: 0.4
+        });
+        await driver._confirmOutcomes();
+        await driver._flushOutcomeStatements({ final: true });
+        return launched;
+    }
+
+    it('are not sent again at the next launch when the LRS has them', async () => {
+        const { driver, verbs } = await nextLaunch(async ({ statementId }) => ({ data: { id: statementId } }));
+        expect(verbs()).toEqual([]);
+        expect(driver._bookmarkState()).toMatchObject({ sentComplete: true, sentResult: true, sentSuccessStatus: 'failed' });
+        expect(driver._bookmarkState()).not.toHaveProperty('unconfirmedOutcomes');
+    });
+
+    it('are sent again, only those the LRS does not have', async () => {
+        const { verbs } = await nextLaunch(async ({ statementId }) => {
+            if (statementId === 'id-completed') return { data: { id: statementId } };
+            throw Object.assign(new Error('HTTP 404'), { response: { status: 404 } });
+        });
+        expect(verbs()).toEqual(['failed']);
+    });
+
+    it('are sent again when the LRS cannot be asked', async () => {
+        const { verbs } = await nextLaunch(async () => { throw new Error('Network Error'); });
+        expect(verbs()).toEqual(['completed', 'failed']);
+    });
+});
+
+describe('resending an outcome whose answer was lost', () => {
+    const gatewayError = () => Object.assign(new Error('HTTP 502'), { response: { status: 502 } });
+
+    it('repeats the same statement, so the LRS can recognize it', async () => {
+        const { driver, cmi5, statements } = await createDriverWithRealLibrary();
+        cmi5.sendXapiStatement.mockRestore?.();
+        const sent = [];
+        delete cmi5.sendXapiStatement; // The library's own, which applies the options
+        cmi5.xapi.sendStatement = vi.fn(async ({ statement }) => {
+            sent.push(statement);
+            if (sent.length <= 2) throw gatewayError();
+        });
+        driver.reportCompletion('completed');
+        driver.reportScore({ scaled: 0.9 });
+        driver.reportSuccess('passed');
+        await expect(driver._flushOutcomeStatements()).rejects.toThrow('502');
+        await driver._flushOutcomeStatements();
+
+        expect(statements).toEqual([]);
+        expect(sent.map(({ verb }) => verb.id.split('/').pop())).toEqual(['completed', 'passed', 'completed', 'passed']);
+        expect(sent[2]).toEqual(sent[0]);
+        expect(sent[3]).toEqual(sent[1]);
+    });
+
+    it('also when the page closes before the resend, but a new score makes a new statement', async () => {
+        const { driver, cmi5 } = await createDriverWithRealLibrary();
+        const sent = [];
+        delete cmi5.sendXapiStatement;
+        cmi5.xapi.sendStatement = vi.fn(async ({ statement }) => { sent.push(statement); throw gatewayError(); });
+        const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+        vi.stubGlobal('fetch', fetchMock);
+        driver.reportCompletion('completed');
+        driver.reportScore({ scaled: 0.85 });
+        driver.reportSuccess('passed');
+        await expect(driver._flushOutcomeStatements()).rejects.toThrow('502');
+        driver.reportScore({ scaled: 0.95 });
+
+        driver.emergencySave();
+        vi.unstubAllGlobals();
+
+        const [completed, passed] = JSON.parse(fetchMock.mock.calls.at(-1)[1].body);
+        expect(completed.id).toBe(sent[0].id);
+        expect(passed.id).not.toBe(sent[1].id);
+        expect(passed.result.score.scaled).toBe(0.95);
+    });
+});
+
+describe('cmi5 detail statements', () => {
+    const refusal = () => Object.assign(new Error('HTTP 400'), { response: { status: 400 } });
+
+    it('go out in order, together when they are reported together', async () => {
+        const { driver, cmi5, statements } = await createDriverWithRealLibrary();
+        cmi5.xapi.sendStatements = vi.fn(async batch => { statements.push(batch.statements.map(({ object }) => object.id.split('/').pop())); });
+        await Promise.all(['a', 'b', 'c'].map(id => driver.sendInteractionStatement({ id, type: 'choice', response: '1' })));
+        expect(statements).toEqual([['a', 'b', 'c']]);
+    });
+
+    it('one the LRS refuses does not take the others with it', async () => {
+        const { driver, cmi5, statements } = await createDriverWithRealLibrary();
+        cmi5.xapi.sendStatements = vi.fn().mockRejectedValue(refusal());
+        cmi5.sendXapiStatement.mockImplementation(async statement => {
+            if (statement.object.id.endsWith('/b')) throw refusal();
+            statements.push(statement.object.id.split('/').pop());
+        });
+        const results = await Promise.allSettled(['a', 'b', 'c'].map(id => driver.sendInteractionStatement({ id, type: 'choice', response: '1' })));
+        expect(results.map(({ status }) => status)).toEqual(['fulfilled', 'rejected', 'fulfilled']);
+        expect(statements).toEqual(['a', 'c']);
+    });
+});
+
 describe('cmi5 sent-flag persistence', () => {
     it('persists sentComplete immediately, before a later Passed failure', async () => {
         const { driver, cmi5, setState } = await createDriverWithRealLibrary({ masteryScore: undefined });
@@ -193,7 +329,7 @@ describe('cmi5 emergency save on unload', () => {
         vi.unstubAllGlobals();
     });
 
-    it('flushes pending Completed/Passed plus Terminated in one keepalive POST, then state', async () => {
+    it('flushes pending Completed/Passed plus Terminated in one keepalive POST, after the state', async () => {
         const { driver } = await createDriverWithRealLibrary();
         const fetchMock = vi.fn().mockResolvedValue({ ok: true });
         vi.stubGlobal('fetch', fetchMock);
@@ -204,7 +340,8 @@ describe('cmi5 emergency save on unload', () => {
 
         driver.emergencySave();
 
-        const [statementsUrl, statementsRequest] = fetchMock.mock.calls[0];
+        // An LMS refuses everything after Terminated, state included
+        const [statementsUrl, statementsRequest] = fetchMock.mock.calls.at(-1);
         expect(statementsUrl).toBe('https://lms.example.com/xapi/statements');
         expect(statementsRequest).toMatchObject({ method: 'POST', keepalive: true });
         const statements = JSON.parse(statementsRequest.body);
@@ -217,7 +354,9 @@ describe('cmi5 emergency save on unload', () => {
         ]));
 
         const bookmarkCall = fetchMock.mock.calls.find(([url]) => url.includes('bookmark'));
-        expect(JSON.parse(bookmarkCall[1].body).unconfirmedOutcomes).toEqual({ complete: true, result: 'passed', score: 0.9 });
+        expect(JSON.parse(bookmarkCall[1].body).unconfirmedOutcomes).toEqual({
+            complete: true, completeId: statements[0].id, result: 'passed', score: 0.9, resultId: statements[1].id
+        });
         expect(fetchMock.mock.calls.some(([url]) => url.includes('suspend_data'))).toBe(true);
         expect(driver.isTerminated()).toBe(true);
     });
@@ -230,10 +369,36 @@ describe('cmi5 emergency save on unload', () => {
 
         driver.emergencySave();
 
-        const [, statementsRequest] = fetchMock.mock.calls[0];
+        const [, statementsRequest] = fetchMock.mock.calls.at(-1);
         expect(statementsRequest.keepalive).toBe(true);
         const suspendCall = fetchMock.mock.calls.find(([url]) => url.includes('suspend_data'));
         expect(suspendCall[1].keepalive).toBe(false);
+    });
+
+    it('gives its statements an id on a page without crypto.randomUUID (plain HTTP)', async () => {
+        const { driver } = await createDriverWithRealLibrary();
+        const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+        vi.stubGlobal('fetch', fetchMock);
+        vi.stubGlobal('crypto', { getRandomValues: array => array.fill(0xff) });
+
+        driver.emergencySave();
+
+        expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body)[0].id).toBe('ffffffff-ffff-4fff-bfff-ffffffffffff');
+    });
+
+    it('sends detail statements that were still waiting, apart from the outcomes', async () => {
+        const { driver, cmi5 } = await createDriverWithRealLibrary();
+        const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+        vi.stubGlobal('fetch', fetchMock);
+        cmi5.sendXapiStatement.mockReturnValue(new Promise(() => {}));
+        void driver.sendSlideStatement({ id: 'in-flight' });
+        await vi.waitFor(() => expect(cmi5.sendXapiStatement).toHaveBeenCalled());
+        void driver.sendSlideStatement({ id: 'waiting' });
+
+        driver.emergencySave();
+
+        const bodies = fetchMock.mock.calls.filter(([url]) => url.endsWith('/statements')).map(([, { body }]) => JSON.parse(body));
+        expect(bodies.map(statements => statements.map(({ object }) => object.id.split('/').pop()))).toEqual([['waiting'], ['1']]);
     });
 
     it('never throws when fetch throws synchronously', async () => {

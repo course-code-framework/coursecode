@@ -90,18 +90,20 @@ describe('ProxyDriver through the real SCORM bridge', () => {
     });
 
     it('starts a first SCORM 2004 launch when the LMS reports unset values as error 403', async () => {
-        startBridge('scorm2004', createLms('2004', {
+        const lms = createLms('2004', {
             'cmi.entry': 'ab-initio',
             'cmi.completion_status': 'unknown',
             'cmi.success_status': 'unknown',
             'cmi.learner_id': 'learner-1',
             'cmi.learner_name': 'One, Learner'
-        }));
+        });
+        startBridge('scorm2004', lms);
         const driver = new ProxyDriver('scorm2004');
 
         await expect(driver.initialize()).resolves.toBe(true);
         expect(driver.getBookmark()).toBe('');
         expect(driver.getSuspendData()).toBeNull();
+        expect(lms.data['cmi.completion_status']).toBe('incomplete');
     });
 
     it('resumes saved progress when the course iframe reloads during the first LMS session', async () => {

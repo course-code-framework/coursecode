@@ -19,6 +19,8 @@ Use npm (CI runs `npm ci`). Node 22.15+.
 | `npm run build` | One-time build of `template/course/` into `dist/` |
 | `npm test` | Unit tests |
 | `npm run test:all` | Unit + e2e + per-format driver tests |
+| `npm run test:lms` | SCORM packages in a real Moodle or ILIAS (needs Docker; see `tests/lms/README.md`) |
+| `npm run test:lms:cmi5` | cmi5 packages in a real player and LRS (needs Docker; see `tests/lms/cmi5/README.md`) |
 | `npm run lint` | ESLint |
 | `npm run prerelease:check` | Lint, responsive CSS checks, coverage, build, packed-create smoke test (runs in CI and on publish) |
 

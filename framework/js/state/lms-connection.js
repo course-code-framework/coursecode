@@ -218,6 +218,11 @@ class LMSConnection {
         return this._getDriver().reportSuccess(status);
     }
 
+    /** Reports a result the driver holds back until the session ends (cmi5 Failed). */
+    async reportHeldResult() {
+        await this._getDriver().reportHeldResult?.();
+    }
+
     reportProgress(measure) {
         return this._getDriver().reportProgress(measure);
     }
