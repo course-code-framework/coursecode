@@ -9,8 +9,11 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { resolveNpmCommand } from '../lib/npm-command.js';
 
-const cli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'cli.js');
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const cli = path.join(repo, 'bin', 'cli.js');
+const { version } = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf-8'));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'coursecode spawn smoke '));
 const project = path.join(root, 'My Course');
 fs.mkdirSync(project);
@@ -25,12 +28,32 @@ function run(args) {
     if (output.includes('DEP0190')) throw new Error(`coursecode ${args.join(' ')} printed DEP0190`);
 }
 
+function npm(args, cwd) {
+    const { command, args: npmArgs, options } = resolveNpmCommand('npm', args);
+    return spawnSync(command, npmArgs, { cwd, encoding: 'utf-8', ...options });
+}
+
+/** A release PR's version is not on npm yet, so its project installs this checkout. */
+function installCheckout() {
+    console.log(`\ncoursecode@${version} is not on npm yet: installing this checkout`);
+    const packed = npm(['pack', '--silent', '--ignore-scripts', '--pack-destination', root], repo);
+    if (packed.status !== 0) throw new Error(`npm pack failed: ${packed.stderr}`);
+    const file = path.join(project, 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    pkg.devDependencies.coursecode = `file:../coursecode-${version}.tgz`;
+    fs.writeFileSync(file, JSON.stringify(pkg, null, 2));
+    const installed = npm(['install', '--no-audit', '--no-fund'], project);
+    if (installed.status !== 0) throw new Error(`npm install failed: ${installed.stderr}`);
+}
+
 function assertExists(file) {
     if (!fs.existsSync(path.join(project, file))) throw new Error(`Missing ${file} in ${project}`);
 }
 
 try {
-    run(['create', '.', '--blank']); // npm install
+    const published = npm(['view', `coursecode@${version}`, 'version'], root).stdout?.trim() === version;
+    run(['create', '.', '--blank', ...(published ? [] : ['--no-install'])]); // npm install
+    if (!published) installCheckout();
     assertExists('node_modules/coursecode/bin/cli.js');
     run(['build', '--format', 'scorm1.2']); // npm run build
     run(['build', '--format', 'scorm1.2', '--no-lint']); // npx vite build
