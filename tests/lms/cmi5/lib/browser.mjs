@@ -43,7 +43,13 @@ export class CourseWindow {
         this.page = page;
         this.console = [];
         this.comment = '';
-        page.on('console', message => this.console.push(`${message.type()}: ${message.text()}`));
+        page.on('console', message => {
+            const index = this.console.push(`${message.type()}: ${message.text()}`) - 1;
+            // Objects are printed as [object Object]
+            void Promise.all(message.args().map(arg => arg.evaluate(value => (typeof value === 'string' ? value : JSON.stringify(value)))))
+                .then(args => { if (args.length) this.console[index] = `${message.type()}: ${args.join(' ')}`; })
+                .catch(() => { /* The page is gone */ });
+        });
         page.on('pageerror', error => this.console.push(`pageerror: ${error.message}`));
         page.on('dialog', dialog => {
             this.console.push(`dialog: ${dialog.type()} ${dialog.message()}`);
