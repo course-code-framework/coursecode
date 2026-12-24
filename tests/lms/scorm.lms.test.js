@@ -93,13 +93,15 @@ async function readRecord(learner, activity) {
     return lastRecord;
 }
 
-/** The LMS record once it meets the condition, or the last one, for a useful diff. */
+/** The LMS record once it meets the condition and is complete, or the last one, for a useful diff. */
 async function recorded(learner, activity, condition, timeout = 20000) {
     const deadline = Date.now() + timeout;
     let record;
     do {
+        const previous = JSON.stringify(record);
         record = await readRecord(learner, activity);
-        if (condition(record)) return record;
+        // ILIAS saves in steps, so a single read can miss rows
+        if (condition(record) && JSON.stringify(record) === previous) return record;
         await sleep(500);
     } while (Date.now() < deadline);
     return record;
@@ -125,7 +127,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         const firstEnded = Date.now();
 
         const partial = await recorded(learner, activities.exam, record => record.totalSeconds > 0);
-        expect(partial).toMatchObject({ status: STATUS.partial, location: 'notes', exit: 'suspend', attempts: 1 });
+        expect(partial).toMatchObject({ status: STATUS.partial, location: 'notes', exit: 'suspend', attempts: lms.attemptsAfter(1) });
         expect(partial.score ?? '').toBe('');
         expect(partial.interactions).toMatchObject([
             { id: 'practice-planets', result: 'correct', ...PRACTICE }
@@ -145,7 +147,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         const secondEnded = Date.now();
 
         const resumed = await recorded(learner, activities.exam, record => record.totalSeconds > partial.totalSeconds);
-        expect(resumed).toMatchObject({ status: STATUS.partial, location: 'practice', exit: 'suspend', attempts: 1 });
+        expect(resumed).toMatchObject({ status: STATUS.partial, location: 'practice', exit: 'suspend', attempts: lms.attemptsAfter(2) });
         expect(resumed.interactions).toHaveLength(1); // Restoring an answer must not report it again
         expectSessionTime(resumed.totalSeconds - partial.totalSeconds, second, secondEnded);
     });
@@ -194,15 +196,15 @@ describe(`${lms.name}, ${lms.format}`, () => {
         expect(await third.course.text('#exam-container')).toMatch(/Passed[\s\S]*100%/);
     });
 
-    itKeepsFinishedAttempt('keeps comments from two visits apart', async () => {
+    it('keeps comments from two visits apart', async () => {
         const learner = newLearner();
         for (const comment of ['First comment', 'Second comment']) {
             const { course } = await open(learner, activities.noAssessment);
             await course.goTo('finish');
             await course.completeAndExit({ comment });
-            await recorded(learner, activities.noAssessment, record => record.comments.join().includes(comment));
+            await recorded(learner, activities.noAssessment, value => value.comments.join().includes(comment));
         }
-        const record = await readRecord(learner, activities.noAssessment);
+        const record = await recorded(learner, activities.noAssessment, value => value.comments.join().includes('First comment'));
         expect(record.comments).toEqual(savedComments(['First comment', 'Second comment']));
     });
 
@@ -229,7 +231,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         await second.course.goTo('finish');
         await second.course.completeAndExit();
         const passed = await recorded(learner, activities.exam, record => record.totalSeconds > 0 && record.status === STATUS.passed);
-        expect(passed).toMatchObject({ status: STATUS.passed, score: '100', grade: lms.grades.passed, attempts: 1 });
+        expect(passed).toMatchObject({ status: STATUS.passed, score: '100', grade: lms.grades.passed, attempts: lms.attemptsAfter(2) });
         expect(passed.interactions.map(ID_FIELDS)).toEqual([
             ...exam(1, FAILING),
             ...exam(2, ALL_RIGHT)
@@ -403,7 +405,10 @@ describe(`${lms.name}, ${lms.format}`, () => {
 
         const again = await open(learner, activities.exam);
         await again.course.goTo('practice', 'prev');
-        expect(await again.course.checked('practice-planets-choice-0')).toBe(true);
+        await again.course.frame.waitForSelector('[data-testid="practice-planets-choice-0"]:checked');
+        await leave(again.page);
+        const kept = await recorded(learner, activities.exam, value => value.totalSeconds > record.totalSeconds);
+        expect(kept).toMatchObject({ status: STATUS.passed, score: '100', grade: lms.grades.passed });
     });
 });
 

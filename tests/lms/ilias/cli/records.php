@@ -31,7 +31,7 @@ harness_output([
         'SELECT * FROM cmi_objective WHERE cmi_node_id = %s AND COALESCE(cmi_interaction_id, 0) = 0 ORDER BY cmi_objective_id',
         [$id]
     ),
-    'comments' => $rows('SELECT * FROM cmi_comment WHERE cmi_node_id = %s ORDER BY cmi_comment_id', [$id]),
+    'comments' => $rows('SELECT * FROM cmi_comment WHERE cmi_node_id = %s ORDER BY c_timestamp, cmi_comment_id', [$id]),
     'user' => $rows('SELECT * FROM sahs_user WHERE obj_id = %s AND user_id = %s', [$objid, $userid])[0] ?? null,
     'progress' => ilLPStatus::_lookupStatus($objid, $userid)
 ]);

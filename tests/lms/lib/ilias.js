@@ -19,6 +19,7 @@ export const ilias = {
     storedAnswers: { true: '1', false: '' },
     // Complete & Exit ends the attempt (cmi.exit is not "suspend"), and ILIAS starts the next one from nothing
     keepsFinishedAttempt: false,
+    attemptsAfter: visits => visits, // It counts every launch
 
     importPackage(zip, { name, popup = false }) {
         return cli('import', { zip: `/packages/${stagePackage(zip)}`, name, popup: popup ? 1 : 0 }).refid;

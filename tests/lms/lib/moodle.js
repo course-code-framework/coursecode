@@ -22,6 +22,7 @@ export const moodle = {
     suspendLimit: 4096,
     grades: { passed: 100, failed: 57.14 },
     keepsFinishedAttempt: true,
+    attemptsAfter: () => 1,
 
     /** Adds a package. `popup` opens it in a new window. */
     importPackage(zip, { name, popup = false }) {
