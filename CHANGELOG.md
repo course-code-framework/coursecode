@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+**Proxy packages** (rebuild the course and re-upload every proxy package)
+- **Packages start again:** The bundled `pipwerks.js` could not run in a browser, so the course never connected to the LMS.
+- **Closing the window** keeps the last changes, the browser's Back button starts a new session, and no session ends without a status.
+- **Course not loading:** The package offers "Try again", and calls wait up to 30 seconds for a slow LMS.
+
 **LMS reporting**
 - **A pass is kept when a finished course is reopened:** Complete & Exit ended the attempt in SCORM 2004, so an LMS such as ILIAS started the next visit from nothing and could replace the pass with incomplete. The course now stays resumable; Restart Course still starts over.
 - **Resume after a crash:** If the browser crashed, lost power or was closed by the system, SCORM LMSs restarted the learner at the first slide although their progress was saved. The course now asks to resume from launch.

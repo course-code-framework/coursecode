@@ -250,6 +250,10 @@ coursecode token --add acme-corp --replace  # New token, also for an existing cl
 
 **Architecture:**
 - **Proxy formats**: LMS loads a lightweight proxy (proxy.html + bridge) that iframes the CDN-hosted course. The bridge relays `postMessage` calls to the LMS SCORM API via pipwerks.
+  - **Closing:** the course saves on `beforeunload`, through a `MessagePort`, and holds the page for 250 ms (longer for a slow LMS) so the calls arrive. The bridge ends the LMS session on `pagehide`: status `incomplete` if none was set, exit always `suspend`, because any other exit makes a SCORM 2004 LMS forget the pass and progress at the next launch. If the LMS removes the iframe itself, browsers fire no `beforeunload`, and changes of the last half second can be lost.
+  - **Back button:** if the browser restores the page after the session ended, the bridge reloads it to start a new session.
+  - **Course not reachable:** after 20 seconds without a started course, `proxy.html` shows a notice with "Try again".
+  - **Updating:** the package in the LMS and the course on the CDN can be updated separately. A rebuilt course also saves on close with a package built with 0.6.0 or earlier, but only in desktop Chrome and Edge; the other points need a new package.
 - **cmi5-remote**: The cmi5 manifest's AU URL points directly to the CDN. Course communicates with LRS via xAPI (no iframe/bridge).
 
 **Key files:**

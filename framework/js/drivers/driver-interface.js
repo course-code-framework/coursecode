@@ -60,6 +60,8 @@
  * @property {function(): void} [ping] - Keep-alive ping
  * @property {function(): void} [emergencySave] - Synchronous best-effort save on pagehide that also ends
  *   the session (SCORM: commit + Terminate; cmi5: pending outcomes + Terminated via keepalive)
+ * @property {function(function(): void): void} [saveBeforeUnload] - Save on beforeunload, for a driver whose
+ *   calls can't leave on pagehide. Calls its argument to stage the newest state; leaves the session open
  *
  * Optional xAPI (cmi5 only):
  * @property {function(Object): Promise<void>} [sendObjectiveStatement] - Send objective xAPI statement
