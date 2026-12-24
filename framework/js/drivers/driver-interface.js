@@ -11,7 +11,7 @@
  * @typedef {Object} DriverCapabilities
  * @property {boolean} supportsObjectives - Can store learning objectives
  * @property {boolean} supportsInteractions - Can store interaction records
- * @property {boolean} supportsComments - Can store learner comments
+ * @property {boolean} supportsComments - The LMS has a place for learner comments (they are always kept in suspend_data)
  * @property {boolean} supportsEmergencySave - Has sendBeacon fallback for page unload
  * @property {number} maxSuspendDataBytes - Max suspend_data size (0 = unlimited)
  * @property {boolean} asyncCommit - Whether commit() is async (HTTP-based)
@@ -53,6 +53,8 @@
  * @property {function(string): void} setExitMode - 'suspend' | 'normal'
  *
  * Optional:
+ * @property {function({text: string, location: string, timestamp: string}): void} [reportComment] - Copy a learner
+ *   comment to the LMS; never throws, since the comment is already in suspend_data
  * @property {function(): void} [ping] - Keep-alive ping
  * @property {function(): void} [emergencySave] - Synchronous best-effort save on pagehide that also ends
  *   the session (SCORM: commit + Terminate; cmi5: pending outcomes + Terminated via keepalive)
@@ -62,6 +64,7 @@
  * @property {function(Object): Promise<void>} [sendInteractionStatement] - Send interaction xAPI statement
  * @property {function(Object): Promise<void>} [sendAssessmentStatement] - Send assessment xAPI statement
  * @property {function(Object): Promise<void>} [sendSlideStatement] - Send slide experienced xAPI statement
+ * @property {function(Object): Promise<void>} [sendCommentStatement] - Send learner comment xAPI statement
  * @property {function(): Object|null} [getLaunchData] - Get cmi5 launch data
  */
 

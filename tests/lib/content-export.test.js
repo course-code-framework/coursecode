@@ -97,6 +97,46 @@ describe('Markdown content export', () => {
         expect(quiz).toContain('Total assessment questions: 1');
     });
 
+    const exportWith = settings => {
+        fs.writeFileSync(path.join(coursePath, 'slides', 'exam.js'), EXAM.replace('{ passingScore: 80 }', settings));
+        return Promise.all([
+            getContentExport({ coursePath }), getContentExport({ coursePath, interactionsOnly: true }), generateContentHtml({ coursePath })
+        ]);
+    };
+
+    it.each([
+        ['{ allowReview: true }', 70],
+        ['{ passingScore: null }', 70],
+        ['{ passingScore: 0 }', 0]
+    ])('shows the passing score that %s results in', async (settings, score) => {
+        const [markdown, interactions, html] = await exportWith(settings);
+        expect(markdown).toContain(`| Passing Score | ${score}% |`);
+        expect(interactions).toContain(`**Passing Score:** ${score}%`);
+        expect(html).toContain(`Passing score:</strong> ${score}%`);
+    });
+
+    it('does not claim a default when code sets the passing score', async () => {
+        for (const output of await exportWith('{ passingScore: getScore() }')) expect(output).not.toMatch(/Passing score/i);
+    });
+
+    it.each([
+        ['{ min: 5, max: null }', '5 or more'],
+        ["{ exact: '', min: null, max: 9 }", '9 or less'],
+        ['{ exact: null, min: 0, max: 9 }', '0 to 9'],
+        ['{ exact: 0 }', '0']
+    ])('treats empty bounds of %s as missing', async (range, text) => {
+        fs.writeFileSync(path.join(coursePath, 'slides', 'intro.js'), SLIDE.replace('createFillInQuestion(',
+            `createNumericQuestion({ id: 'num', prompt: 'How many', correctRange: ${range} });\n    createFillInQuestion(`));
+        expect(await getContentExport({ coursePath })).toContain(`**Correct Answer:** ${text}\n`);
+        expect(await generateContentHtml({ coursePath })).toMatch(new RegExp(`>[^<]*\\b${text}<`));
+    });
+
+    it('describes the slideVideoComplete requirement', async () => {
+        fs.writeFileSync(path.join(coursePath, 'course-config.js'), CONFIG.replace("title: 'Intro',",
+            "title: 'Intro', engagement: { required: true, requirements: [{ type: 'slideVideoComplete' }] },"));
+        expect(await getContentExport({ coursePath })).toContain('Watch every video file on the slide');
+    });
+
     it('marks correctAnswer choices and keeps the fill-in prompt', async () => {
         const md = await getContentExport({ coursePath });
         expect(md).toContain('| B | Beta | ✓ |');

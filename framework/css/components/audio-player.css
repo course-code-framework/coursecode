@@ -524,6 +524,17 @@ html[data-layout="focused"] #audio-player .audio-btn-restart {
     display: none;
 }
 
+/* On phones it sits in the navigation bar (see components/footer.css) */
+html.bp-max-mobile-landscape[data-layout="presentation"] #audio-player {
+    position: static;
+    transform: none;
+    opacity: 1;
+}
+
+html.bp-max-mobile-landscape[data-layout="presentation"] #audio-player .audio-progress-container {
+    display: none;
+}
+
 /* -----------------------------------------------------------------------------
    Article Mobile: Audio player in unified footer bar
    ----------------------------------------------------------------------------- */

@@ -101,12 +101,13 @@ const customComponentModules = import.meta.glob('../../../course/components/*.js
 /**
  * Register all discovered modules.
  * Convention: per-element initializer is exported as `init`.
+ * @internal Exported for tests
+ * @param {object} modules - Map of file path -> module
  */
-function registerModules(modules) {
+export function registerModules(modules) {
     for (const [path, module] of Object.entries(modules)) {
-        // Skip index/base files
-        if (path.includes('index.js') || path.includes('-base')) continue;
-        
+        if (path.endsWith('/index.js')) continue;
+
         // Each component exports: schema (required), metadata (optional), init (optional), styles (optional)
         const { schema, metadata, styles, init } = module;
         

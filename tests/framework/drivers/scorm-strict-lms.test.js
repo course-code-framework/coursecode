@@ -137,6 +137,24 @@ describe('interaction records on strict LMSs', () => {
         expect(scorm.data['cmi.interactions.0.result']).toBe('correct');
     });
 
+    it.each([
+        ['SCORM 2004', Scorm2004Driver, 'cmi.interactions.0.learner_response'],
+        ['SCORM 1.2', Scorm12Driver, 'cmi.interactions.0.student_response']
+    ])('keeps the record when a %s LMS refuses the correct pattern', (_name, Driver, responseKey) => {
+        const scorm = createScorm({ reject: key => key.endsWith('.pattern') });
+        connected(Driver, scorm).reportInteraction({
+            id: 'n', type: 'numeric', learner_response: '7', result: 'correct', correct_responses: ['5[:]']
+        });
+        expect(scorm.data[responseKey]).toBe('7');
+    });
+
+    it('does not fail a proxy commit when the LMS refuses the correct pattern', async () => {
+        const driver = connected(ProxyDriver, null, 'scorm2004');
+        driver._sendMessage = vi.fn(async (_method, key) => !String(key).endsWith('.pattern'));
+        driver.reportInteraction({ id: 'n', type: 'numeric', learner_response: '7', result: 'correct', correct_responses: ['5[:]'] });
+        await expect(driver.commit()).resolves.toBe(true);
+    });
+
     it('applies the same rules through the proxy driver', async () => {
         const writes = {};
         const driver = new ProxyDriver('scorm2004');

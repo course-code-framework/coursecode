@@ -20,11 +20,14 @@ import {
     expandScorm12DietState,
     encodeScorm12SuspendStateWithinLimit,
     decodeScorm12SuspendState,
+    joinScorm12Comments,
     SUSPEND_DATA_OVERFLOW
 } from './scorm-12-driver.js';
 import {
     encodeScorm2004SuspendState,
     decodeScorm2004SuspendState,
+    SCORM2004_COMMENT_LIMIT,
+    SCORM2004_COMMENT_LOCATION_LIMIT,
     SCORM2004_SUSPEND_LIMIT
 } from './scorm-2004-driver.js';
 import {
@@ -69,6 +72,8 @@ export class ProxyDriver {
         this._interactionsCount = 0;
         this._supportsObjectives = this._baseFormat === 'scorm2004';
         this._supportsInteractions = this._baseFormat === 'scorm2004';
+        this._supportsComments = this._baseFormat === 'scorm2004';
+        this._commentQueue = Promise.resolve();
         this._scoreChildren = new Set(['raw']);
         this._handshake = null;
 
@@ -101,7 +106,7 @@ export class ProxyDriver {
         return {
             supportsObjectives: this._supportsObjectives,
             supportsInteractions: this._supportsInteractions,
-            supportsComments: isScorm2004,
+            supportsComments: this._supportsComments,
             supportsEmergencySave: true,
             maxSuspendDataBytes: isScorm2004 ? 65536 : 4096,
             asyncCommit: true // postMessage is inherently async
@@ -397,11 +402,47 @@ export class ProxyDriver {
         reported.correct_responses?.forEach((item, patternIndex) => {
             const pattern = typeof item === 'object' && item !== null && 'pattern' in item ? item.pattern : item;
             if (pattern === '') return;
-            this._sendSetValue(`${prefix}.correct_responses.${patternIndex}.pattern`, pattern);
+            // Reference data: an LMS that refuses its syntax must not fail the commit
+            this._sendOptional(`${prefix}.correct_responses.${patternIndex}.pattern`, () =>
+                this._setOptionalValue(`${prefix}.correct_responses.${patternIndex}.pattern`, pattern));
         });
         reported.objectives?.forEach((objectiveId, objectiveIndex) => {
             this._sendSetValue(`${prefix}.objectives.${objectiveIndex}.id`, objectiveId);
         });
+    }
+
+    /**
+     * Copies a learner comment to the LMS. It is already in the course state, so
+     * an LMS that refuses it must not fail the commit.
+     * @param {{ text: string, location?: string, timestamp?: string }} comment
+     */
+    reportComment(comment) {
+        if (!this._supportsComments) {
+            logger.debug('ProxyDriver: LMS does not support cmi.comments; the comment is kept in suspend_data only');
+            return;
+        }
+        // One at a time: each comment depends on what the LMS already holds
+        this._commentQueue = this._commentQueue.then(() => this._sendOptional('learner comment', () =>
+            (this._isScorm12() ? this._sendScorm12Comment(comment) : this._sendScorm2004Comment(comment))));
+        this._pendingWrites.push(this._commentQueue);
+    }
+
+    async _sendScorm12Comment({ text }) {
+        const read = async () => String(await this._sendMessage('GetValue', 'cmi.comments') || '');
+        const previous = await read();
+        await this._setOptionalValue('cmi.comments', joinScorm12Comments('', text));
+        // Some LMSs append each write and others replace the field
+        if (previous && !(await read()).includes(previous)) {
+            await this._setOptionalValue('cmi.comments', joinScorm12Comments(previous, text));
+        }
+    }
+
+    async _sendScorm2004Comment({ text, location, timestamp }) {
+        const index = this._parseCount(await this._sendMessage('GetValue', 'cmi.comments_from_learner._count'));
+        const prefix = `cmi.comments_from_learner.${index}`;
+        await this._setOptionalValue(`${prefix}.comment`, text.slice(0, SCORM2004_COMMENT_LIMIT));
+        if (location) await this._setOptionalValue(`${prefix}.location`, location.slice(0, SCORM2004_COMMENT_LOCATION_LIMIT));
+        if (timestamp) await this._setOptionalValue(`${prefix}.timestamp`, timestamp);
     }
 
     setExitMode(mode) {
@@ -535,6 +576,7 @@ export class ProxyDriver {
             const supported = new Set(String(results.children || '').split(',').map(value => value.trim()));
             this._supportsObjectives = supported.has('objectives');
             this._supportsInteractions = supported.has('interactions');
+            this._supportsComments = supported.has('comments');
             this._scoreChildren = new Set([
                 'raw',
                 ...String(results.scoreChildren || '').split(',').map(value => value.trim()).filter(Boolean)
@@ -726,6 +768,22 @@ export class ProxyDriver {
                 return true;
             })
             .catch(error => ({ error }));
+        this._pendingWrites.push(write);
+        return write;
+    }
+
+    async _setOptionalValue(key, value) {
+        const result = await this._sendMessage('SetValue', key, String(value));
+        if (result !== true && result !== 'true') throw new Error(`LMS rejected SetValue('${key}')`);
+    }
+
+    /** Runs writes whose failure is logged instead of failing the next commit. */
+    _sendOptional(label, send) {
+        const write = send().catch(error => {
+            logger.warn(`ProxyDriver: LMS did not accept ${label}`, {
+                domain: 'scorm-proxy', operation: 'SetValue', error: error.message
+            });
+        });
         this._pendingWrites.push(write);
         return write;
     }

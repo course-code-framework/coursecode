@@ -315,7 +315,7 @@ Practice interactions use standalone components (no scoring). Graded assessments
 
 #### Scoring Within an Assessment
 
-Score = `(sum of correct weights) / (sum of all weights)` × 100. Default weight per question = 1. Score determines pass/fail against `passingScore`.
+Score = `(sum of correct weights) / (sum of all weights)` × 100. Every question needs a weight; use 1 for all when they count equally. Score determines pass/fail against `passingScore`.
 
 #### Assessment Types
 

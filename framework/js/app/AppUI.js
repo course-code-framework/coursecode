@@ -161,6 +161,17 @@ export function initAppUI() {
         saveFailureShown = false;
     });
 
+    // LTI and cmi5: progress is saved, but the result has not reached the platform
+    let gradeNoticeShown = false;
+    eventBus.on('lms:gradePending', ({ final }) => {
+        if (final) {
+            showNotificationComponent('Your progress is saved, but your result has not reached your learning platform yet. It will be sent again the next time you open this course.', 'warning', 10000);
+        } else if (!gradeNoticeShown) {
+            gradeNoticeShown = true;
+            showNotificationComponent('Your progress is saved, but your result has not reached your learning platform yet. We will keep trying.', 'warning', 6000);
+        }
+    });
+
 
 }
 

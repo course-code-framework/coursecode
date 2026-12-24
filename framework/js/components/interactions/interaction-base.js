@@ -11,6 +11,7 @@ import stateManager from '../../state/index.js';
 import engagementManager from '../../engagement/engagement-manager.js';
 import * as NavigationState from '../../navigation/NavigationState.js';
 import { iconManager } from '../../utilities/icons.js';
+import { cancelDraftSave, DRAFT_EVENTS, RESPONSE_CHANGE_EVENT, scheduleDraftSave } from '../../utilities/draft-saves.js';
 import { logger } from '../../utilities/logger.js';
 import { escapeHTML } from '../../utilities/utilities.js';
 import { formatLearnerResponseForScorm } from '../../validation/scorm-validators.js';
@@ -104,7 +105,7 @@ const RESPONSES_DOMAIN = 'interactionResponses';
  * @param {boolean} submitted - Whether the interaction has been submitted (Check Answer clicked)
  */
 export function saveInteractionState(id, response, submitted = false) {
-    cancelPendingSave(id);
+    cancelDraftSave(id);
 
     // Silently skip if stateManager not initialized (static validation, early creation)
     if (!stateManager.isInitialized) {
@@ -147,7 +148,7 @@ export function getInteractionState(id) {
  * @param {string} id - The interaction ID
  */
 export function clearInteractionState(id) {
-    cancelPendingSave(id);
+    cancelDraftSave(id);
 
     if (!stateManager.isInitialized) {
         return;
@@ -511,16 +512,6 @@ export function createInvalidEvaluation(_interactionType) {
     };
 }
 
-// Debounce delay for auto-saving response state (ms)
-const RESPONSE_SAVE_DEBOUNCE_MS = 300;
-
-// Track debounce timers per interaction ID
-const _responseDebounceTimers = new Map();
-
-// Fired from the interaction element when a response changes without a native
-// change/input event (drag, reorder, click-to-match, click-to-select).
-const RESPONSE_CHANGE_EVENT = 'interaction-response-change';
-
 /**
  * Announces that the learner changed their response, so it is auto-saved.
  * Interactions built from native form controls don't need this: their change
@@ -530,15 +521,6 @@ const RESPONSE_CHANGE_EVENT = 'interaction-response-change';
 export function notifyResponseChange(container) {
     container?.querySelector('[data-interaction-id]')
         ?.dispatchEvent(new CustomEvent(RESPONSE_CHANGE_EVENT, { bubbles: true }));
-}
-
-/**
- * Cancels a scheduled auto-save, so it can't overwrite a newer explicit save.
- * @private
- */
-function cancelPendingSave(id) {
-    clearTimeout(_responseDebounceTimers.get(id));
-    _responseDebounceTimers.delete(id);
 }
 
 /**
@@ -636,7 +618,6 @@ function _setupResponseAutoSave(id, questionObj) {
     }
 
     const save = () => {
-        _responseDebounceTimers.delete(id);
         try {
             if (typeof questionObj.getResponse !== 'function') return;
 
@@ -658,14 +639,13 @@ function _setupResponseAutoSave(id, questionObj) {
 
     const debouncedSave = (event) => {
         if (event.target.closest?.('[data-interaction-id]')?.dataset.interactionId !== id) return;
-        clearTimeout(_responseDebounceTimers.get(id));
-        _responseDebounceTimers.set(id, setTimeout(save, RESPONSE_SAVE_DEBOUNCE_MS));
+        scheduleDraftSave(id, save);
     };
 
     // Listen on the author's container: some interactions replace their own
     // element when they re-render, which would drop listeners attached to it.
     const container = element.parentElement || element;
-    ['change', 'input', RESPONSE_CHANGE_EVENT].forEach(type => {
+    DRAFT_EVENTS.forEach(type => {
         container.addEventListener(type, debouncedSave);
     });
 }

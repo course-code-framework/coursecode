@@ -1,4 +1,5 @@
 import interactionManager from './interaction-manager.js';
+import { eventBus } from '../core/event-bus.js';
 import { logger } from '../utilities/logger.js';
 import stateManager from '../state/index.js';
 import { generateScormTimestamp } from '../validation/scorm-validators.js';
@@ -51,8 +52,11 @@ class CommentManager {
         // Update in-memory state
         this.#comments.push(newComment);
 
-        // Persist via domain state (stored in suspend_data)
+        // Persist via domain state (stored in suspend_data), then copy to the LMS:
+        // SCORM through the driver, cmi5 as an xAPI statement
         stateManager.setDomainState(DOMAIN_KEY, this.#comments);
+        stateManager.reportComment(newComment);
+        eventBus.emit('comment:added', newComment);
 
         logger.debug('Comment added and persisted:', newComment);
     }

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { eventBus } from '../../../framework/js/core/event-bus.js';
 import { LtiDriver } from '../../../framework/js/drivers/lti-driver.js';
 
 function createDriver() {
@@ -149,5 +150,93 @@ describe('LTI unload while a grade is being sent', () => {
 
         expect(fetchMock).toHaveBeenCalledWith('/api/lti/score', expect.objectContaining({ keepalive: true }));
         expect(JSON.parse(await beacons[0].text()).data.gradePending).toBe(true);
+    });
+});
+
+describe('LTI grade service outage', () => {
+    const REJECTED = { ok: false, status: 503, statusText: 'Unavailable' };
+    let driver, server, events, unsubscribe;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        driver = createDriver();
+        server = { grade: REJECTED, state: { ok: true, status: 200 }, saved: [], grades: 0 };
+        vi.stubGlobal('fetch', vi.fn(async (url, { body }) => {
+            if (url === driver._agsProxyEndpoint) {
+                server.grades++;
+                return server.grade;
+            }
+            if (server.state.ok) server.saved.push(JSON.parse(body));
+            return server.state;
+        }));
+        events = [];
+        unsubscribe = eventBus.on('lms:gradePending', event => events.push(event));
+        driver.reportScore({ scaled: 0.8 });
+    });
+
+    afterEach(() => {
+        unsubscribe();
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+
+    const settle = async (promise) => {
+        await vi.runAllTimersAsync();
+        return promise;
+    };
+
+    it('lets the learner exit, keeping the grade for the next launch', async () => {
+        await driver.commit();
+        await expect(settle(driver.terminate())).resolves.toBe(true);
+
+        expect(driver.isTerminated()).toBe(true);
+        expect(server.saved.at(-1)).toMatchObject({ gradePending: true, score: 0.8 });
+        expect(events.at(-1)).toEqual({ final: true });
+
+        const next = createDriver();
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => server.saved.at(-1) })));
+        await next._prefetchState();
+        await next.commit();
+        expect(fetch).toHaveBeenCalledWith(next._agsProxyEndpoint, expect.objectContaining({ method: 'POST' }));
+        expect(next._gradeDirty).toBe(false);
+    });
+
+    it('tries once more before leaving', async () => {
+        const leaving = driver.terminate();
+        await vi.advanceTimersByTimeAsync(500);
+        server.grade = { ok: true, status: 200 };
+        await expect(settle(leaving)).resolves.toBe(true);
+        expect(server.saved.at(-1).gradePending).toBe(false);
+        expect(events).toEqual([]);
+    });
+
+    it('saves progress while the grade is retried with backoff', async () => {
+        await expect(driver.commit()).resolves.toBe(true);
+        await expect(driver.commit()).resolves.toBe(true);
+        expect(server.grades).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(server.grades).toBe(2);
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(server.grades).toBe(2);
+        server.grade = { ok: true, status: 200 };
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(server.grades).toBe(3);
+        expect(driver._gradeDirty).toBe(false);
+        expect(server.saved.at(-1).gradePending).toBe(false);
+    });
+
+    it('records the grade as pending while a request is in flight', async () => {
+        driver._gradeDirty = false;
+        driver._gradeInFlight = true;
+        driver._bookmarkDirty = true;
+        await driver._persistState();
+        expect(server.saved.at(-1).gradePending).toBe(true);
+    });
+
+    it('still refuses to exit when progress itself cannot be saved', async () => {
+        server.state = { ok: false, status: 500, statusText: 'Error' };
+        await expect(driver.terminate()).rejects.toThrow(/State persistence failed/);
+        expect(driver.isTerminated()).toBe(false);
     });
 });

@@ -19,6 +19,16 @@ function withUnits(value, units = '') {
 }
 
 /**
+ * Drops the parts of a range that aren't set. `{ min: 5, max: null }` means
+ * "at least 5", the same as leaving `max` out.
+ */
+function normalizeRange(range) {
+    return Object.fromEntries(['exact', 'min', 'max']
+        .filter(key => range?.[key] !== undefined && range[key] !== null && range[key] !== '')
+        .map(key => [key, range[key]]));
+}
+
+/**
  * Describes the accepted answer in words, e.g. "between 10 and 20 km".
  */
 function describeRange({ exact, min, max }, units = '') {
@@ -37,11 +47,11 @@ export const metadata = {
     isAnswered: (response) => {
         return response !== null && response !== undefined && String(response).trim().length > 0;
     },
-    getCorrectAnswer: (config) => JSON.stringify(config.correctRange || {}),
+    getCorrectAnswer: (config) => JSON.stringify(normalizeRange(config.correctRange)),
     formatCorrectAnswer: (question, correctAnswer) => {
         let html = '';
         if (question.correctRange) {
-            html += `<p class="correct-item">${describeRange(question.correctRange, question.units)}</p>`;
+            html += `<p class="correct-item">${describeRange(normalizeRange(question.correctRange), question.units)}</p>`;
         } else {
             html += `<p class="correct-item">${correctAnswer}</p>`;
         }
@@ -93,7 +103,8 @@ export const schema = {
 export function createNumericQuestion(config) {
     validateAgainstSchema(config, schema);
 
-    const { id, prompt, correctRange, units = '', tolerance = 0, placeholder = '', controlled = false } = config;
+    const { id, prompt, units = '', tolerance = 0, placeholder = '', controlled = false } = config;
+    const correctRange = normalizeRange(config.correctRange);
 
     let _container = null;
 

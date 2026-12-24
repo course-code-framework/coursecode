@@ -1,0 +1,29 @@
+        /* Connection to the preview server (live preview only) */
+        #stub-player-connection-notice {
+            position: fixed;
+            bottom: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 100000;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            max-width: calc(100vw - 32px);
+            padding: 10px 16px;
+            border: 1px solid var(--color-warning);
+            border-radius: 6px;
+            background: var(--color-primary-panel);
+            color: var(--color-white);
+            font: 14px/1.4 system-ui, -apple-system, sans-serif;
+        }
+
+        #stub-player-connection-notice button {
+            flex-shrink: 0;
+            padding: 4px 10px;
+            border: 1px solid var(--color-white);
+            border-radius: 4px;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            cursor: pointer;
+        }

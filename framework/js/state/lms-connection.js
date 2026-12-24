@@ -234,6 +234,11 @@ class LMSConnection {
         return this._getDriver().reportInteraction(interaction);
     }
 
+    /** Copies a learner comment to the LMS, where the format has a place for it. */
+    reportComment(comment) {
+        return this._getDriver().reportComment?.(comment);
+    }
+
     setExitMode(mode) {
         return this._getDriver().setExitMode(mode);
     }

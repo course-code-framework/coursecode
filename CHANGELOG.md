@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+### Changed
+- **Default passing score:** Assessments without a `passingScore` now need 70%, as documented. Before, any score passed. An explicit `passingScore: 0` still passes everyone.
+- **Stricter lint:** `coursecode lint` now checks every assessment question and question bank, including `weight`, question types and duplicate IDs. Before, these checks were skipped whenever questions were found, so some courses may show errors for the first time.
+- **`coursecode token --add`** refuses to replace a client's existing token. Add `--replace` to issue a new one.
+- **Media uploads in the preview** go to `assets/video` and `assets/audio` instead of `assets/docs`. Existing files stay where they are.
+- **cmi5 results:** Failed is sent when the session ends instead of right away, because a session may report only one result.
+
+### Added
+- **Learner comments in the LMS:** Comments are now reported in SCORM 1.2 (if the LMS supports them), SCORM 2004 and cmi5. LTI has no field for them. Proxy packages need a rebuild.
+- **`slideVideoComplete`** completes when every video file on the slide has been watched, and lint checks it. YouTube and Vimeo videos don't count, because they don't report playback.
+
+### Fixed
+**Leaving and saving**
+- **Exit in every layout:** Presentation, focused, article and mobile layouts offer an Exit control when no sidebar does.
+- **Exit during an outage:** An LTI grade service or cmi5 record store that refuses results no longer traps the learner. The result is retried, the learner is told, and it is sent at the next launch.
+- **Unsubmitted answers** are kept when the course closes, without being scored.
+- **Error reports** still waiting are sent when the page closes.
+
+**LMS reporting**
+- **cmi5:** Failed is never sent after Passed, and each session with a new failed attempt reports it.
+- **Numeric questions** with only a minimum or only a maximum are scored and reported correctly.
+
+**Course content**
+- **Reused media IDs:** Different audio or video files that share an ID no longer share progress. Changing the file under an ID starts its progress over.
+- **Presentation layout:** On phones, controls no longer cover the slide. On larger screens, the narration player doesn't either.
+- **Custom components and interactions** are no longer skipped because their file name contains `-base` or ends in `index.js`.
+
+**Preview and command line**
+- **Visual editing** always changes the element you clicked, or refuses and says why. Before, it could change another element when a slide had several templates. Changing an element's tag now works.
+- **Reconnecting:** The preview page reconnects and reloads after a server restart, without losing unsaved edits. Rebuilds no longer reload the course while you type.
+- **`/__lms/configure`** also applies to the preview page that is open.
+- **`coursecode login`** keeps waiting through network failures until the code expires.
+- **Exports and review panels** show the 70% default passing score, and treat empty numeric limits as missing.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added

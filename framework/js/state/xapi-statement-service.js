@@ -59,6 +59,9 @@ class XapiStatementService {
         this._retryDelayMs = RETRY_BASE_DELAY_MS;
         this._nextRetryAt = 0;
         this._isRetrying = false;
+
+        // Sends not settled yet, which must finish before Terminated
+        this._inFlight = new Set();
     }
 
     /**
@@ -116,6 +119,11 @@ class XapiStatementService {
         // Interaction events
         this._subscriptions.push(
             eventBus.on('interaction:recorded', this._handleInteractionRecorded.bind(this))
+        );
+
+        // Learner comments
+        this._subscriptions.push(
+            eventBus.on('comment:added', this._handleCommentAdded.bind(this))
         );
 
         // Assessment events
@@ -200,6 +208,20 @@ class XapiStatementService {
             duration: interaction.latency || undefined,
             objectiveId: interaction.objectives?.[0] || undefined
         }, 'interaction statement');
+    }
+
+    /**
+     * Handles learner comments.
+     * @private
+     */
+    async _handleCommentAdded(comment) {
+        if (!comment?.text || typeof this._driver.sendCommentStatement !== 'function') return;
+
+        await this._send('sendCommentStatement', {
+            text: comment.text,
+            location: comment.location || undefined,
+            timestamp: comment.timestamp
+        }, 'comment statement');
     }
 
     /**
@@ -292,6 +314,7 @@ class XapiStatementService {
      */
     async _handleBeforeTerminate() {
         await this._sendPendingSlideStatement();
+        await Promise.all(this._inFlight);
         // Last chance before Terminated: no statements may follow it.
         await this._flushRetryQueue({ final: true });
     }
@@ -340,7 +363,10 @@ class XapiStatementService {
                 statementId: payload.statementId || createStatementId()
             }
         };
-        return this._attempt(entry);
+        const attempt = this._attempt(entry);
+        this._inFlight.add(attempt);
+        void attempt.then(() => this._inFlight.delete(attempt));
+        return attempt;
     }
 
     /** @private */

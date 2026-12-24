@@ -206,9 +206,11 @@ footer[data-footer-layout="floating"] .nav-controls {
   gap: var(--space-2);
 }
 
-/* Hide exit button in floating footer (too cramped) */
-[data-layout="article"] .nav-exit-button,
-[data-layout="focused"] .nav-exit-button {
+/* The floating footer leaves Exit out when it is offered elsewhere: the header's
+   settings menu (article) or the sidebar, which the header's toggle opens
+   (focused). Without those the footer is the only way out, so it stays. */
+[data-layout="article"]:not([data-header-enabled="false"]) .nav-exit-button,
+[data-layout="focused"][data-sidebar-enabled="true"]:not([data-header-enabled="false"]) .nav-exit-button {
   display: none;
 }
 
@@ -251,9 +253,53 @@ footer[data-footer-layout="floating"] .nav-controls {
   pointer-events: none;
 }
 
-/* Hide exit button in presentation */
-[data-layout="presentation"] .nav-exit-button {
-  display: none !important;
+/* Exit sits in the top-right corner, and is left out when the sidebar offers it */
+[data-layout="presentation"] .nav-controls .nav-exit-button {
+  display: flex;
+  position: absolute;
+  top: calc(var(--space-4) + env(safe-area-inset-top, 0px));
+  right: calc(var(--course-edge-inset) + env(safe-area-inset-right, 0px));
+  margin: 0;
+}
+
+[data-layout="presentation"][data-sidebar-enabled="true"]:not([data-header-enabled="false"]) .nav-controls .nav-exit-button {
+  display: none;
+}
+
+/* -----------------------------------------------------------------------------
+   Presentation Mobile: bar below the slide. There are no side margins for edge
+   buttons here, so the controls take their own row instead of covering content.
+   ----------------------------------------------------------------------------- */
+
+html.bp-max-mobile-landscape[data-layout="presentation"] footer .nav-controls {
+  position: static;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  padding: var(--space-2) calc(var(--space-4) + env(safe-area-inset-right, 0px)) calc(var(--space-2) + env(safe-area-inset-bottom, 0px)) calc(var(--space-4) + env(safe-area-inset-left, 0px));
+}
+
+html.bp-max-mobile-landscape[data-layout="presentation"] footer {
+  height: auto !important;
+  flex-shrink: 0;
+}
+
+/* Previous | audio | Exit | Next */
+html.bp-max-mobile-landscape[data-layout="presentation"] .nav-controls .nav-nav-buttons {
+  display: contents;
+}
+
+html.bp-max-mobile-landscape[data-layout="presentation"] .nav-controls .nav-exit-button {
+  position: static;
+}
+
+html.bp-max-mobile-landscape[data-layout="presentation"] #nextBtn {
+  order: 1;
+}
+
+html.bp-max-mobile-landscape[data-layout="presentation"] footer :is(#prevBtn, #nextBtn, #exitBtn) {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
 }
 
 /* -----------------------------------------------------------------------------
@@ -303,7 +349,6 @@ html.bp-max-mobile-landscape[data-layout="article"] .nav-nav-buttons {
 
 html.bp-max-mobile-landscape[data-layout="article"] .nav-exit-button {
   order: 3;
-  display: none;
 }
 
 /* -----------------------------------------------------------------------------

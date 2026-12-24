@@ -11,6 +11,8 @@
  * 
  * Engagement config for gating:
  *   - Standalone video: { type: 'videoComplete', videoId: 'intro-video', message: '...' }
+ *   - Every video on the slide: { type: 'slideVideoComplete', message: '...' }
+ *   YouTube and Vimeo embeds don't report playback and can't satisfy either.
  * 
  * Controls:
  * - Play/Pause toggle
@@ -54,11 +56,15 @@ import engagementManager from '../../engagement/engagement-manager.js';
 import * as NavigationState from '../../navigation/NavigationState.js';
 import { logger } from '../../utilities/logger.js';
 import { iconManager } from '../../utilities/icons.js';
-import { normalizeCompletionThreshold } from '../../utilities/media-utils.js';
+import {
+    detectExternalVideo,
+    getSlidePlayerElements,
+    normalizeCompletionThreshold
+} from '../../utilities/media-utils.js';
 import { resolveCourseAssetUrl, resolvePortableAssetUrl } from '../../utilities/portable-assets.js';
 
-/** @type {Map<string, VideoPlayer>} Active player instances */
-const playerInstances = new Map();
+/** @type {Set<VideoPlayer>} Active player instances (IDs may be reused) */
+const playerInstances = new Set();
 
 /**
  * Formats seconds as MM:SS or H:MM:SS.
@@ -76,55 +82,6 @@ function formatTime(seconds) {
         return `${hrs}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
     }
     return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
-
-/**
- * Detects if a URL is a YouTube video and extracts the video ID.
- * Supports: youtube.com/watch?v=, youtu.be/, youtube.com/embed/
- * @param {string} url
- * @returns {{ type: 'youtube', id: string } | null}
- */
-function detectYouTube(url) {
-    if (!url) return null;
-
-    // youtube.com/watch?v=VIDEO_ID
-    let match = url.match(/(?:youtube\.com\/watch\?v=|youtube\.com\/watch\?.+&v=)([a-zA-Z0-9_-]{11})/);
-    if (match) return { type: 'youtube', id: match[1] };
-
-    // youtu.be/VIDEO_ID
-    match = url.match(/youtu\.be\/([a-zA-Z0-9_-]{11})/);
-    if (match) return { type: 'youtube', id: match[1] };
-
-    // youtube.com/embed/VIDEO_ID
-    match = url.match(/youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/);
-    if (match) return { type: 'youtube', id: match[1] };
-
-    return null;
-}
-
-/**
- * Detects if a URL is a Vimeo video and extracts the video ID.
- * Supports: vimeo.com/VIDEO_ID, player.vimeo.com/video/VIDEO_ID
- * @param {string} url
- * @returns {{ type: 'vimeo', id: string } | null}
- */
-function detectVimeo(url) {
-    if (!url) return null;
-
-    // vimeo.com/VIDEO_ID or player.vimeo.com/video/VIDEO_ID
-    const match = url.match(/(?:vimeo\.com\/|player\.vimeo\.com\/video\/)(\d+)/);
-    if (match) return { type: 'vimeo', id: match[1] };
-
-    return null;
-}
-
-/**
- * Detects if URL is an external video platform and returns platform info.
- * @param {string} url
- * @returns {{ type: 'youtube' | 'vimeo', id: string } | null}
- */
-function detectExternalVideo(url) {
-    return detectYouTube(url) || detectVimeo(url);
 }
 
 /**
@@ -200,7 +157,7 @@ class VideoPlayer {
             logger.debug(`[VideoPlayer] External video (${this.externalVideo.type}): ${this.videoId}`);
         }
 
-        playerInstances.set(this.videoId, this);
+        playerInstances.add(this);
         logger.debug(`[VideoPlayer] Initialized: ${this.videoId}`);
     }
 
@@ -518,7 +475,7 @@ class VideoPlayer {
         });
 
         // Already watched, so 'video:complete' won't fire again
-        if (videoManager.isVideoCompleted(this.contextId)) {
+        if (videoManager.isVideoCompleted(this.contextId, this.videoSrc)) {
             this._trackCompletion();
         }
 
@@ -532,49 +489,66 @@ class VideoPlayer {
 
     _trackCompletion() {
         const currentSlideId = NavigationState.getCurrentSlideId();
-        if (currentSlideId) {
+        if (!currentSlideId) return;
+
+        // YouTube and Vimeo don't report playback, so they can't be waited for
+        const videos = getSlidePlayerElements(this.container, 'video-player')
+            .filter(({ dataset }) => dataset.videoId && dataset.videoSrc && !detectExternalVideo(dataset.videoSrc));
+        const isComplete = ({ dataset }) =>
+            videoManager.isVideoCompleted(`video-${dataset.videoId}`, dataset.videoSrc);
+
+        // Different videos sharing an ID on this slide must all be watched
+        if (videos.filter(({ dataset }) => dataset.videoId === this.videoId).every(isComplete)) {
             engagementManager.trackStandaloneVideoComplete(currentSlideId, this.videoId);
+        }
+        if (videos.every(isComplete)) {
+            engagementManager.trackSlideVideoComplete(currentSlideId);
         }
     }
 
+    /** Whether a manager event is about this player's video. */
+    _isOwnEvent({ contextId, src }) {
+        return contextId === this.contextId && (src === undefined || src === this.videoSrc);
+    }
+
     _subscribeToVideoEvents() {
-        this.eventHandlers.loaded = ({ contextId, duration }) => {
-            if (contextId === this.contextId) {
-                this._updateDuration(duration);
+        this.eventHandlers.loaded = (event) => {
+            if (this._isOwnEvent(event)) {
+                this._updateDuration(event.duration);
                 // Sync mute state
                 this._setMutedState(this.video.muted);
             }
         };
 
-        this.eventHandlers.play = ({ contextId }) => {
-            if (contextId === this.contextId) {
+        this.eventHandlers.play = (event) => {
+            if (this._isOwnEvent(event)) {
                 this._setPlayingState(true);
                 this._hideOverlay();
             }
         };
 
-        this.eventHandlers.pause = ({ contextId }) => {
-            if (contextId === this.contextId) {
+        this.eventHandlers.pause = (event) => {
+            if (this._isOwnEvent(event)) {
                 this._setPlayingState(false);
                 this._showOverlay();
             }
         };
 
-        this.eventHandlers.ended = ({ contextId }) => {
-            if (contextId === this.contextId) {
+        this.eventHandlers.ended = (event) => {
+            if (this._isOwnEvent(event)) {
                 this._setPlayingState(false);
                 this._showOverlay();
             }
         };
 
-        this.eventHandlers.progress = ({ contextId, position, duration }) => {
-            if (contextId === this.contextId) {
-                this._updateProgress(position, duration);
+        this.eventHandlers.progress = (event) => {
+            if (this._isOwnEvent(event)) {
+                this._updateProgress(event.position, event.duration);
             }
         };
 
-        this.eventHandlers.complete = ({ contextId }) => {
-            if (contextId === this.contextId) {
+        this.eventHandlers.complete = (event) => {
+            if (this._isOwnEvent(event)) {
                 this._trackCompletion();
             }
         };
@@ -677,7 +651,7 @@ class VideoPlayer {
         document.removeEventListener('fullscreenchange', this.domEventHandlers.fullscreenChange);
         document.removeEventListener('webkitfullscreenchange', this.domEventHandlers.fullscreenChange);
 
-        playerInstances.delete(this.videoId);
+        playerInstances.delete(this);
         logger.debug(`[VideoPlayer] Destroyed: ${this.videoId}`);
     }
 }
@@ -729,7 +703,7 @@ export function destroyAllVideoPlayers() {
  * @returns {VideoPlayer|undefined}
  */
 export function getVideoPlayer(videoId) {
-    return playerInstances.get(videoId);
+    return [...playerInstances].filter(player => player.videoId === videoId).pop();
 }
 
 /**
@@ -737,5 +711,5 @@ export function getVideoPlayer(videoId) {
  * @returns {string[]}
  */
 export function getActiveVideoIds() {
-    return Array.from(playerInstances.keys());
+    return [...new Set([...playerInstances].map(player => player.videoId))];
 }

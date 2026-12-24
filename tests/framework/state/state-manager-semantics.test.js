@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
         reportCompletion: vi.fn(),
         reportSuccess: vi.fn(),
         reportScore: vi.fn(),
-        reportProgress: vi.fn()
+        reportProgress: vi.fn(),
+        setExitMode: vi.fn(),
+        reportSessionTime: vi.fn(),
+        terminate: vi.fn().mockResolvedValue(true)
     }
 }));
 
@@ -25,6 +28,7 @@ vi.mock('../../../framework/js/core/event-bus.js', () => ({
     eventBus: { emit: vi.fn(), on: vi.fn(), off: vi.fn() }
 }));
 
+import { eventBus } from '../../../framework/js/core/event-bus.js';
 import stateManager from '../../../framework/js/state/state-manager.js';
 
 describe('StateManager semantic-domain validation', () => {
@@ -96,5 +100,23 @@ describe('StateManager semantic-domain validation', () => {
 
         expect(progress).toBe(0.5);
         expect(mocks.lmsConnection.reportProgress).toHaveBeenLastCalledWith(0.5);
+    });
+
+    it.each([
+        ['prepareEmergencySave', 'syncSuspendData'],
+        ['exitCourseWithSuspend', 'flush'],
+        ['exitCourseComplete', 'flush']
+    ])('%s collects unsaved answers before writing to the LMS', async (method, writer) => {
+        const order = [];
+        eventBus.emit.mockImplementation((event) => { if (event === 'state:beforeSave') order.push('collect'); });
+        const write = vi.spyOn(stateManager._commits, writer).mockImplementation(() => { order.push('write'); });
+        const time = vi.spyOn(stateManager, '_reportSessionTime').mockImplementation(() => {});
+
+        await Promise.resolve(stateManager[method]()).catch(() => {});
+
+        expect(order.slice(0, 2)).toEqual(['collect', 'write']);
+        write.mockRestore();
+        time.mockRestore();
+        eventBus.emit.mockReset();
     });
 });

@@ -48,11 +48,14 @@
  *   OR programmatically: Modal.show({ audio: { src, required, completionThreshold } })
  * 
  * ENGAGEMENT (required: false = no tracking):
- *   requirements: [{ type: viewAllTabs|viewAllPanels|viewAllFlipCards|viewAllHotspots|interactionComplete|allInteractionsComplete|scrollDepth|timeOnSlide|flag|allFlags|slideAudioComplete|audioComplete|modalAudioComplete, message?: str, ...props }]
+ *   requirements: [{ type: viewAllTabs|viewAllPanels|viewAllFlipCards|viewAllHotspots|interactionComplete|allInteractionsComplete|scrollDepth|timeOnSlide|flag|allFlags|slideAudioComplete|audioComplete|modalAudioComplete|videoComplete|slideVideoComplete, message?: str, ...props }]
  *   Audio requirement types:
  *     - slideAudioComplete: slide-level audio (no props needed)
  *     - audioComplete: standalone audio player (requires audioId)
  *     - modalAudioComplete: modal audio (requires modalId)
+ *   Video requirement types (video files only, not YouTube/Vimeo):
+ *     - videoComplete: one video player (requires videoId)
+ *     - slideVideoComplete: every video on the slide (no props needed)
  *   Engagement requirement properties: interactionId, label (for interactionComplete), percentage (scrollDepth), minSeconds (timeOnSlide), key|flags (flag/allFlags), equals (flag matching)
  *   Flip card tracking: Each flip card must have data-flip-card-id attribute for viewAllFlipCards to work
  * 

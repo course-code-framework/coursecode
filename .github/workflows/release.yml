@@ -1,0 +1,118 @@
+name: Release
+
+# Pushing a vX.Y.Z tag on main publishes that version to npm, then lists its MCP
+# server (server.json) in the MCP Registry. Both trust GitHub OIDC, so there are
+# no secrets. npm trusts this file by name: if you rename it, update the trusted
+# publisher in the npm package settings.
+on:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag matches the version and is on main
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prerelease checks
+        run: npm run prerelease:check
+
+  npm:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          # Trusted publishing needs npm 11.5.1 or later
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # The checks ran in the job above, so no dependency code runs in this one,
+      # which can publish. A re-run skips a version that is already on npm.
+      - name: Publish to npm
+        run: |
+          version=$(jq -r .version package.json)
+          if [ "$(npm view "coursecode@${version}" version 2>/dev/null)" = "$version" ]; then
+            echo "coursecode@${version} is already published"
+          else
+            npm publish --ignore-scripts
+          fi
+
+  mcp-registry:
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      # Update deliberately; the download is verified against this release's signature.
+      MCP_PUBLISHER_VERSION: v1.8.6
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # npm can take a few minutes to serve a new version
+      - name: Wait for the npm package
+        run: |
+          version=$(jq -r '.packages[0].version' server.json)
+          name=$(jq -r .name server.json)
+          for _ in $(seq 60); do
+            if [ "$(npm view "coursecode@${version}" mcpName --prefer-online 2>/dev/null)" = "$name" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "::error::coursecode@${version} with mcpName ${name} is not on npm"
+          exit 1
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.2
+
+      - name: Install mcp-publisher
+        run: |
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl -fsSLO "${base}/${archive}"
+          curl -fsSLO "${base}/${archive}.sigstore.json"
+          cosign verify-blob "${archive}" \
+            --bundle "${archive}.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+          tar -xzf "${archive}" mcp-publisher
+          rm "${archive}" "${archive}.sigstore.json"
+
+      - name: Log in with GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish
+        run: ./mcp-publisher publish

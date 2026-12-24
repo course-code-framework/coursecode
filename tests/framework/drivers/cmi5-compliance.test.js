@@ -594,19 +594,83 @@ describe('cmi5 Spec: Lifecycle Statement Order', () => {
         expect(sentStatements[0]._lifecycle).toBe('terminated');
     });
 
-    it('sends Passed after a previously reported Failed result on a successful retake', async () => {
-        const { driver, sentStatements } = createTestableDriver();
+    // cmi5 9.3: one of Passed/Failed per session, one Passed per registration,
+    // and no Failed after a Passed in the registration
+    const outcomes = (statements) => statements.map(statement => statement._lifecycle).filter(Boolean);
+
+    /** Continues the registration in a new session from the persisted bookmark. */
+    async function relaunch(driver) {
+        const saved = JSON.parse(JSON.stringify(driver._bookmarkState()));
+        const next = createTestableDriver();
+        next.driver._cmi5.xapi.getState = vi.fn(async ({ stateId }) => ({ data: stateId.endsWith('/bookmark') ? saved : null }));
+        await next.driver._prefetchState();
+        return next;
+    }
+
+    function finish(driver, status, scaled) {
         driver._sentComplete = true;
-        driver.reportSuccess('failed');
-        driver.reportScore({ scaled: 0.4 });
-        await driver.commit();
+        driver.reportSuccess(status);
+        driver.reportScore({ scaled });
+    }
 
-        driver.reportSuccess('passed');
-        driver.reportScore({ scaled: 0.9 });
+    it('sends only Passed when a failed attempt is retaken successfully in the same session', async () => {
+        const { driver, sentStatements } = createTestableDriver();
+        finish(driver, 'failed', 0.4);
         await driver.commit();
+        finish(driver, 'passed', 0.9);
+        await driver.commit();
+        await driver.terminate();
 
-        expect(sentStatements.filter(statement => statement._lifecycle).map(statement => statement._lifecycle))
-            .toEqual(['failed', 'passed']);
+        expect(outcomes(sentStatements)).toEqual(['passed', 'terminated']);
+    });
+
+    it('sends Failed at the end of the session, and Passed for a retake in a later one', async () => {
+        const first = createTestableDriver();
+        finish(first.driver, 'failed', 0.4);
+        await first.driver.commit();
+        expect(outcomes(first.sentStatements)).toEqual([]);
+        await first.driver.terminate();
+        expect(outcomes(first.sentStatements)).toEqual(['failed', 'terminated']);
+
+        const second = await relaunch(first.driver);
+        finish(second.driver, 'passed', 0.9);
+        await second.driver.commit();
+        expect(outcomes(second.sentStatements)).toEqual(['passed']);
+    });
+
+    it('never sends Failed, or another Passed, once Passed was sent', async () => {
+        const first = createTestableDriver();
+        finish(first.driver, 'passed', 0.9);
+        await first.driver.commit();
+        finish(first.driver, 'failed', 0.2);
+        await first.driver.commit();
+        await first.driver.terminate();
+        expect(outcomes(first.sentStatements)).toEqual(['passed', 'terminated']);
+
+        const second = await relaunch(first.driver);
+        finish(second.driver, 'failed', 0.1);
+        expect(second.driver._buildUnloadStatements(second.driver._cmi5.getLaunchParameters()).outcomes.result).toBeNull();
+        finish(second.driver, 'passed', 1);
+        await second.driver.terminate();
+        expect(outcomes(second.sentStatements)).toEqual(['terminated']);
+    });
+
+    it('does not send Failed after a Passed whose unload-time delivery is unconfirmed', async () => {
+        const { driver, sentStatements } = createTestableDriver();
+        driver._unconfirmedOutcomes = { complete: false, result: 'passed' };
+        finish(driver, 'failed', 0.2);
+        await driver.terminate();
+        expect(outcomes(sentStatements)).toEqual(['terminated']);
+    });
+
+    it('follows the same rules in preview', async () => {
+        const driver = new Cmi5Driver();
+        driver._isConnected = driver._mock = true;
+        driver._devApi = { getState: vi.fn(), setState: vi.fn(), recordStatement: vi.fn(), terminate: vi.fn() };
+        Object.assign(driver, { _sentResult: true, _sentSuccessStatus: 'passed' });
+        finish(driver, 'failed', 0.2);
+        await driver.terminate();
+        expect(driver._devApi.recordStatement.mock.calls.map(([statement]) => statement.type)).toEqual(['terminated']);
     });
 
     it('terminate sends score with Passed statement', async () => {

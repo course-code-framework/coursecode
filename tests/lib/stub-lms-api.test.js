@@ -102,3 +102,29 @@ describe('console log text', () => {
         expect(lms.describeLogArgument({ a: 1 })).toBe('{"a":1}');
     });
 });
+
+describe('settings made through /__lms/configure', () => {
+    it('change what the open page answers, and go back when the server is reset', () => {
+        const api = window.API_1484_11;
+        api.Initialize('');
+        lms.applyLmsSettings({ learnerId: 'ada', learnerName: 'Ada', mode: 'review', credit: 'no-credit', strictMode: true });
+        expect(['learner_id', 'learner_name', 'mode', 'credit'].map(key => api.GetValue(`cmi.${key}`)))
+            .toEqual(['ada', 'Ada', 'review', 'no-credit']);
+        expect(window.API.LMSGetValue('cmi.core.student_name')).toBe('Ada');
+        expect(window.lti.getLaunchData()).toMatchObject({ userId: 'ada', name: 'Ada' });
+        expect(api.SetValue('cmi.learner_name', 'x')).toBe('false');
+
+        lms.applyLmsSettings({});
+        expect(api.GetValue('cmi.learner_name')).toBe('Preview User');
+        expect(lms.strictMode).toBe(false);
+    });
+
+    it('apply when the page loads, over a learner saved by an earlier preview', async () => {
+        localStorage.setItem('test', JSON.stringify({ ...lms.getDefaultCMI(), 'cmi.learner_name': 'Old', 'cmi.mode': 'browse' }));
+        window.STUB_CONFIG = { storageKey: 'test', lmsSettings: { learnerName: 'Ada' } };
+        vi.resetModules();
+        lms = await import('../../lib/stub-player/lms-api.js');
+        lms.initializeLMS();
+        expect(lms.cmiData).toMatchObject({ 'cmi.learner_name': 'Ada', 'cmi.mode': 'normal' });
+    });
+});

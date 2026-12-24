@@ -10,6 +10,8 @@
  *   - Global rate cap: max 10 reports per rolling 60-second window
  *   - Re-entrancy guard: reporter's own log messages don't trigger new reports
  * 
+ * Queued errors are sent at once when the page is hidden or closed.
+ *
  * Configuration in course-config.js:
  *   environment: {
  *       errorReporting: {
@@ -24,6 +26,7 @@
 
 import { eventBus } from '../core/event-bus.js';
 import { logger } from './logger.js';
+import { fitsKeepalive } from './data-reporter.js';
 
 // ── Per-error dedup ─────────────────────────────────────────────────
 const recentErrors = new Map();
@@ -33,6 +36,7 @@ const DEBOUNCE_MS = 60000; // Don't send same error more than once per minute
 const BATCH_WINDOW_MS = 2000; // Collect errors for 2 seconds before sending
 let pendingBatch = [];         // Accumulated payloads waiting to flush
 let batchTimer = null;         // setTimeout handle for the current window
+let isPageClosing = false;     // Timers won't fire any more: send without waiting
 
 // ── Global rate cap ─────────────────────────────────────────────────
 const MAX_SENDS_PER_WINDOW = 10;
@@ -141,7 +145,9 @@ function enqueueError(errorData, config, courseConfig) {
     pendingBatch.push(payload);
 
     // Store config/courseConfig for the flush (same for all errors in a session)
-    if (!batchTimer) {
+    if (isPageClosing) {
+        void flushBatch(config, courseConfig);
+    } else if (!batchTimer) {
         batchTimer = setTimeout(() => flushBatch(config, courseConfig), BATCH_WINDOW_MS);
     }
 }
@@ -152,6 +158,7 @@ function enqueueError(errorData, config, courseConfig) {
 async function flushBatch(config, courseConfig) {
     const batch = pendingBatch;
     pendingBatch = [];
+    clearTimeout(batchTimer);
     batchTimer = null;
 
     if (batch.length === 0) return;
@@ -186,10 +193,13 @@ async function flushBatch(config, courseConfig) {
         const headers = { 'Content-Type': 'application/json' };
         if (config.apiKey) headers['Authorization'] = `Bearer ${config.apiKey}`;
 
+        const body = JSON.stringify(request);
         const response = await fetch(config.endpoint, {
             method: 'POST',
             headers,
-            body: JSON.stringify(request)
+            body,
+            // The page may close before the request finishes
+            keepalive: fitsKeepalive(body)
         });
 
         if (response.ok) {
@@ -325,6 +335,19 @@ export function initErrorReporter(courseConfig) {
     }
 
     logger.info('[ErrorReporter] Initialized with endpoint:', config.endpoint);
+
+    // Closing or leaving the page stops the batch timer. pagehide handlers that
+    // run after this one can still log errors, so those are sent immediately.
+    const flushNow = () => void flushBatch(config, courseConfig);
+    window.addEventListener('pagehide', () => {
+        isPageClosing = true;
+        flushNow();
+    });
+    window.addEventListener('pageshow', () => { isPageClosing = false; });
+    // Mobile browsers may never fire pagehide
+    window.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushNow();
+    });
 
     // Subscribe to unified logger events
     eventBus.on('log:error', (errorData) => {

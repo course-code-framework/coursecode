@@ -346,7 +346,8 @@ program
 program
   .command('token')
   .description('Generate access token for multi-tenant CDN deployment')
-  .option('--add <clientId>', 'Add client to course-config with generated token')
+  .option('--add <clientId>', 'Add a client with a generated token to .coursecode/access-control.json')
+  .option('--replace', 'With --add: issue a new token for a client that already has one')
   .action(async (options) => {
     const { token } = await import('../lib/token.js');
     await token(options);

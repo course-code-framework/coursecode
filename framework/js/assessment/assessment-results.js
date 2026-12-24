@@ -18,9 +18,13 @@ export function roundPercentage(value) {
     return Math.round(value * 100) / 100;
 }
 
+/** Passing score (percent) used when settings.passingScore is left out. */
+export const DEFAULT_PASSING_SCORE = 70;
+
 /**
  * Resolves the passing score as a percentage. An LMS-provided cmi5
  * masteryScore (0-1 scaled) overrides the authored settings.passingScore.
+ * An authored 0 is kept; only a missing value uses the default.
  * @param {object} settings - Assessment settings
  * @param {object|null} launchData - LMS launch data (may contain masteryScore)
  * @returns {number}
@@ -30,7 +34,7 @@ export function resolvePassingScore(settings, launchData) {
     if (masteryScore !== null && masteryScore !== undefined) {
         return roundPercentage(masteryScore * 100);
     }
-    return settings?.passingScore || 0;
+    return settings?.passingScore ?? DEFAULT_PASSING_SCORE;
 }
 
 /**

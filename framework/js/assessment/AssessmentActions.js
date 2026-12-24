@@ -19,6 +19,7 @@ import interactionManager from '../managers/interaction-manager.js';
 import globalStateManager from '../state/index.js';
 import { formatLearnerResponseForScorm } from '../validation/scorm-validators.js';
 import { logger } from '../utilities/logger.js';
+import { cancelDraftSave, DRAFT_EVENTS, scheduleDraftSave } from '../utilities/draft-saves.js';
 import accessibilityManager from '../managers/accessibility-manager.js';
 import {
     roundPercentage,
@@ -97,7 +98,11 @@ export function createAssessmentActions(stateManager, uiManager, questionInstanc
         return `Question ${stateManager.getCurrentQuestionIndex() + 1} of ${config.questions.length}`;
     }
 
+    const draftKey = `assessment:${config.id}`;
+
     async function _forceSaveCurrentResponse() {
+        cancelDraftSave(draftKey);
+
         // Only a question that is on screen has live input to save. From the
         // review screen (possibly restored after a reload) no question is
         // rendered, and reading it would throw or overwrite the saved answer.
@@ -255,6 +260,7 @@ export function createAssessmentActions(stateManager, uiManager, questionInstanc
         const questionInstance = questionInstances[currentIndex];
         if (questionInstance && typeof questionInstance.reset === 'function') {
             questionInstance.reset();
+            return _forceSaveCurrentResponse();
         }
     }
 
@@ -601,7 +607,26 @@ export function createAssessmentActions(stateManager, uiManager, questionInstanc
         });
     }
 
+    /**
+     * Keeps the answer on screen in the session while the learner works, so it
+     * is still there after the course closes. Nothing is scored until Submit.
+     */
+    function _saveDraft(container) {
+        // The slide may have been replaced since the edit
+        if (!container.isConnected || stateManager.isSubmitted()) return;
+        _forceSaveCurrentResponse().catch(error => {
+            logger.warn(`[AssessmentActions:${config.id}] Could not save the current answer: ${error.message}`);
+        });
+    }
+
     function initialize(container) {
+        DRAFT_EVENTS.forEach(type => {
+            container.addEventListener(type, () => {
+                if (stateManager.getCurrentView() !== 'question') return;
+                scheduleDraftSave(draftKey, () => _saveDraft(container));
+            });
+        });
+
         container.addEventListener('click', async (event) => {
             const target = event.target.closest('[data-action]');
             if (!target) return;

@@ -299,9 +299,18 @@ describe('validateQuestionConfig', () => {
         expect(errors.some(e => e.includes('must have at least one choice'))).toBe(true);
     });
 
-    it('errors on numeric without correctAnswer', () => {
-        const errors = runValidation({ id: 'q1', type: 'numeric', prompt: 'How many?', weight: 1 });
-        expect(errors.some(e => e.includes("missing required 'correctAnswer'"))).toBe(true);
+    it('requires the correctRange that numeric questions are graded on', () => {
+        const numeric = extra => runValidation({ id: 'q1', type: 'numeric', prompt: 'How many?', weight: 1, ...extra });
+        for (const extra of [{}, { correctAnswer: 5 }, { correctRange: {} }, { correctRange: { min: null } }]) {
+            expect(numeric(extra).join()).toContain("missing required 'correctRange'");
+        }
+        expect(numeric({ correctRange: { exact: 0 } })).toEqual([]);
+        expect(numeric({ correctRange: { min: 5 } })).toEqual([]);
+    });
+
+    it.each([['"2"', '2'], ['NaN', NaN], ['Infinity', Infinity], ['true', true]])('errors on weight %s', (_name, weight) => {
+        const errors = runValidation({ id: 'q1', type: 'true-false', prompt: 'T?', weight, correctAnswer: true });
+        expect(errors).toEqual([expect.stringContaining('weight must be a number')]);
     });
 
     it('accepts valid multiple-choice question', () => {

@@ -5,7 +5,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const engagement = vi.hoisted(() => ({ trackStandaloneAudioComplete: vi.fn(), trackStandaloneVideoComplete: vi.fn() }));
+const engagement = vi.hoisted(() => ({
+    trackStandaloneAudioComplete: vi.fn(), trackStandaloneVideoComplete: vi.fn(), trackSlideVideoComplete: vi.fn()
+}));
 const store = vi.hoisted(() => ({ domains: {} }));
 
 vi.mock('../../../framework/js/engagement/engagement-manager.js', () => ({ default: engagement }));
