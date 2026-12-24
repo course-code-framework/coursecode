@@ -121,10 +121,8 @@ export class Course {
 
     /** Enters long text in one step, like a paste. */
     async paste(testId, text) {
-        await this.frame.$eval(byTestId(testId), (input, value) => {
-            input.value = value;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-        }, text);
+        await this.click(byTestId(testId));
+        await this.page.keyboard.sendCharacter(text);
     }
 
     async answerPractice() {

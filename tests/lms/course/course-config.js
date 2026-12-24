@@ -1,8 +1,5 @@
-/**
- * Course for the real-LMS tests (tests/lms). LMS_COURSE_VARIANT=no-assessment
- * builds the same course without the exam and its score.
- */
-const withExam = process.env.LMS_COURSE_VARIANT !== 'no-assessment';
+/** Course for the real-LMS tests (tests/lms). build-course.js also builds it without the exam and its score. */
+const withExam = true;
 
 export const courseConfig = {
     metadata: {
