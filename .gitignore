@@ -45,3 +45,6 @@ Thumbs.db
 
 # Claude Code settings
 .claude/
+
+# Real-LMS tests
+tests/lms/.work/

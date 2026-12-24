@@ -220,10 +220,17 @@ function decodeScorm12SuspendState(value) {
 
 const SCORM12_COMMENTS_LIMIT = 4096;
 
+/**
+ * The cmi.comments value for a new comment. SCORM 1.2 has the LMS append each
+ * write as is, so a later comment brings its own line break.
+ */
+export function formatScorm12Comment(previous, text) {
+    return (previous ? `\n${text}` : text).slice(0, SCORM12_COMMENTS_LIMIT);
+}
+
 /** Adds a comment after the earlier ones, dropping the oldest text over the limit. */
 export function joinScorm12Comments(previous, text) {
-    const joined = previous ? `${previous}\n${text}` : text;
-    return previous ? joined.slice(-SCORM12_COMMENTS_LIMIT) : joined.slice(0, SCORM12_COMMENTS_LIMIT);
+    return `${previous}\n${text}`.slice(-SCORM12_COMMENTS_LIMIT);
 }
 
 export class Scorm12Driver extends ScormDriverBase {
@@ -493,9 +500,8 @@ export class Scorm12Driver extends ScormDriverBase {
         }
         try {
             const previous = this._rawGet('cmi.comments');
-            const comment = joinScorm12Comments('', text);
-            this._rawSet('cmi.comments', comment);
-            // Some LMSs append each write and others replace the field
+            this._rawSet('cmi.comments', formatScorm12Comment(previous, text));
+            // Some LMSs replace the field instead of appending to it
             if (previous && !this._rawGet('cmi.comments').includes(previous)) {
                 this._rawSet('cmi.comments', joinScorm12Comments(previous, text));
             }

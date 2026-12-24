@@ -280,7 +280,7 @@ export function recordInteractionResult(config, evaluation) {
 
     // Format the response according to SCORM 2004 requirements
     const scormType = config.scormType || 'other';
-    const formattedResponse = formatLearnerResponseForScorm(scormType, evaluation.response);
+    const formattedResponse = formatLearnerResponseForScorm(scormType, parseStructuredResponse(scormType, evaluation.response));
 
     // Format correct_responses using the same SCORM format as learner_response
     // This is critical for types like 'matching' which require source[.]target format
@@ -289,7 +289,7 @@ export function recordInteractionResult(config, evaluation) {
         formattedCorrectResponses = evaluation.correctResponses;
     } else if (config.correctPattern) {
         // Format the correctPattern using the same formatter as learner_response
-        formattedCorrectResponses = [formatLearnerResponseForScorm(scormType, config.correctPattern)];
+        formattedCorrectResponses = [formatLearnerResponseForScorm(scormType, parseStructuredResponse(scormType, config.correctPattern))];
     } else {
         formattedCorrectResponses = [''];
     }
@@ -308,6 +308,21 @@ export function recordInteractionResult(config, evaluation) {
     } catch (error) {
         logger.error(`Failed to record interaction "${config.id}": ${error.message}`, { domain: 'interaction', operation: 'record', stack: error.stack, interactionId: config.id });
         throw error; // Re-throw to prevent silent failures
+    }
+}
+
+/**
+ * Multi-select and fill-in questions pass their answers as JSON text. The LMS
+ * needs the values themselves, in the format of the interaction type.
+ * @private
+ */
+function parseStructuredResponse(scormType, response) {
+    if (typeof response !== 'string' || !['choice', 'fill-in'].includes(scormType)) return response;
+    try {
+        const parsed = JSON.parse(response);
+        return parsed !== null && typeof parsed === 'object' ? parsed : response;
+    } catch {
+        return response; // Plain text
     }
 }
 

@@ -18,9 +18,12 @@ for (const name of ['window', 'document', 'HTMLElement', 'Node', 'requestAnimati
 }
 
 const notify = vi.hoisted(() => vi.fn());
-vi.mock('../../../course/course-config.js', () => ({ courseConfig: { support: { email: 'help@example.com' } } }));
+const createLikert = vi.hoisted(() => vi.fn(() => ({ render: vi.fn(), getResponse: () => ({ overall: '4' }) })));
+vi.mock('../../../course/course-config.js', () => ({
+    courseConfig: { support: { email: 'help@example.com' }, completion: { promptForRating: true } }
+}));
 vi.mock('../../../framework/js/components/ui-components/notifications.js', () => ({ setup: vi.fn(), showNotification: notify }));
-vi.mock('../../../framework/js/components/interactions/likert.js', () => ({ createLikertQuestion: vi.fn() }));
+vi.mock('../../../framework/js/components/interactions/likert.js', () => ({ createLikertQuestion: createLikert }));
 vi.mock('../../../framework/js/utilities/brand-logo.js', () => ({ renderBrand: vi.fn(async () => {}) }));
 vi.mock('../../../framework/js/engagement/engagement-manager.js', () => ({ default: {} }));
 vi.mock('../../../framework/js/managers/audio-manager.js', () => ({ default: { isReady: () => false } }));
@@ -60,6 +63,15 @@ describe('app shell messages', () => {
             document.getElementById('inside').focus();
             AppUI.closeSidebar();
             expect(document.activeElement.id).toBe('sidebar-toggle');
+        });
+
+        it('leaves reporting the rating to Complete & Exit', async () => {
+            AppUI.showModal('complete');
+            await vi.waitFor(() => expect(createLikert).toHaveBeenCalled());
+            // Uncontrolled questions have a Check Answer button that reports them too
+            expect(createLikert.mock.calls[0][0]).toMatchObject({ id: 'course-rating', controlled: true });
+            expect(AppUI.getCompletionModalData().rating).toBe('4');
+            AppUI.hideModal();
         });
 
         it('does not call a suspended session complete', () => {

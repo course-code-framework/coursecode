@@ -344,11 +344,11 @@ These are written directly by `stateManager` semantic methods and are **not** pa
 | `cmi.score.scaled` | `stateManager.reportScore()` | `0` – `1` | raw / 100 |
 | `cmi.score.min` | `stateManager.reportScore()` | `0` | Always 0 |
 | `cmi.score.max` | `stateManager.reportScore()` | `100` | Always 100 |
-| `cmi.completion_status` | `stateManager.reportCompletion()` | `completed` / `incomplete` | SCORM 1.2 sets `incomplete` at launch, so an LMS can't default an unfinished course to complete |
+| `cmi.completion_status` | `stateManager.reportCompletion()` | `completed` / `incomplete` | Set to `incomplete` at launch, so a SCORM 1.2 LMS can't default an unfinished course to complete and a SCORM 2004 LMS doesn't record it as `unknown` |
 | `cmi.success_status` | `stateManager.reportSuccess()` | `passed` / `failed` / `unknown` | |
 | `cmi.progress_measure` | `stateManager.updateProgressMeasure()` | `0` – `1` | Fraction of slides visited |
 | `cmi.location` | `stateManager.setBookmark()` | Slide ID string | Authoritative bookmark |
-| `cmi.exit` | `stateManager.exitCourseWithSuspend()` | `suspend` / `normal` | Set on exit |
+| `cmi.exit` | `stateManager.initializeConnection()`, `exitCourseWithSuspend()`, `exitCourseComplete()` | `suspend` | Set at launch, so a crashed session resumes, and on every exit. A finished course uses it too: a normal exit ends the SCORM 2004 attempt, and reopening the course could replace a pass with incomplete |
 | `cmi.session_time` | `stateManager.terminate()` | ISO 8601 duration | Calculated on terminate |
 
 ---
