@@ -1,7 +1,7 @@
 /** Moodle (SCORM 1.2): import, launch and records. Install it with tests/lms/moodle/install.sh. */
 import { execFileSync } from 'child_process';
 import path from 'path';
-import { LMS_DIR } from './paths.js';
+import { LMS_DIR, stagePackage } from './paths.js';
 import { toSeconds } from './cmi.js';
 
 const BASE = 'http://lms.test';
@@ -30,9 +30,9 @@ export const moodle = {
     format: 'scorm1.2',
     suspendLimit: 4096,
 
-    /** Adds a package from tests/lms/.work/packages. `popup` opens it in a new window. */
+    /** Adds a package. `popup` opens it in a new window. */
     importPackage(zip, { name, popup = false }) {
-        return cli('import', { zip: `/packages/${path.basename(zip)}`, name, popup: popup ? 1 : 0 }).cmid;
+        return cli('import', { zip: `/packages/${stagePackage(zip)}`, name, popup: popup ? 1 : 0 }).cmid;
     },
 
     addLearner(username) {

@@ -11,10 +11,11 @@ export async function launchBrowser() {
     if (!executablePath) throw new Error('Chrome not found. Set CHROME_PATH.');
     return puppeteer.launch({
         executablePath,
-        defaultViewport: null,
+        // Tall enough for the course and the LMS page around it
+        defaultViewport: { width: 1280, height: 1400 },
         args: [
             '--no-sandbox',
-            '--window-size=1280,900',
+            '--window-size=1280,1400',
             // The LMS is on this machine, under the same name its containers use
             '--host-resolver-rules=MAP lms.test 127.0.0.1',
             '--disable-popup-blocking'

@@ -49,6 +49,8 @@ export class Course {
 
     async click(selector) {
         const element = await this.frame.waitForSelector(selector, { visible: true, timeout: 15000 });
+        // Also scrolls the LMS page, when the course frame is longer than the window
+        await element.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await element.click();
         await element.dispose();
     }

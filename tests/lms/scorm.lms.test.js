@@ -156,6 +156,18 @@ describe(`${lms.name}, ${lms.format}`, () => {
         expect(kept.interactions).toHaveLength(passed.interactions.length);
     });
 
+    it('keeps comments from two visits apart', async () => {
+        const learner = newLearner();
+        for (const comment of ['First comment', 'Second comment']) {
+            const { course } = await open(learner, activities.noAssessment);
+            await course.goTo('finish');
+            await course.completeAndExit({ comment });
+            await recorded(learner, activities.noAssessment, record => record.comments?.includes(comment));
+        }
+        const record = await lms.records(learner, activities.noAssessment);
+        expect(record.comments).toBe('First comment\nSecond comment');
+    });
+
     it('records a fail, then a pass on a retake in a later visit', async () => {
         const learner = newLearner();
         const first = await open(learner, activities.exam);
