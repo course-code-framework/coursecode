@@ -174,14 +174,13 @@ export async function checkCompletion() {
         assessmentConfigs.get(AssessmentManager.resolveAssessmentId(s))?.completionRequirements?.requireSubmission
     );
 
-    const allSubmitted = assessmentsRequiringSubmission.every(s =>
-        AssessmentManager.meetsCompletionRequirements(
-            AssessmentManager.resolveAssessmentId(s),
-            { requireSubmission: true }
-        )
+    const meets = (slide, requirement) => AssessmentManager.meetsCompletionRequirements(
+        AssessmentManager.resolveAssessmentId(slide),
+        { [requirement]: true }
     );
+    const allSubmitted = assessmentsRequiringSubmission.every(s => meets(s, 'requireSubmission'));
 
-    const completionStatus = allSubmitted ? 'completed' : 'incomplete';
+    let completionStatus = allSubmitted ? 'completed' : 'incomplete';
 
     // Success is based on passing requirements.
     const assessmentsRequiringPass = assessmentSlides.filter(s =>
@@ -190,10 +189,6 @@ export async function checkCompletion() {
 
     let successStatus = 'unknown';
     if (assessmentsRequiringPass.length > 0) {
-        const meets = (slide, requirement) => AssessmentManager.meetsCompletionRequirements(
-            AssessmentManager.resolveAssessmentId(slide),
-            { [requirement]: true }
-        );
         const notPassed = assessmentsRequiringPass.filter(s => !meets(s, 'requirePass'));
         if (notPassed.length === 0) {
             successStatus = 'passed';
@@ -205,6 +200,15 @@ export async function checkCompletion() {
     } else if (completionStatus === 'completed') {
         // If the course is completed and no assessments required passing, then success is 'passed'.
         successStatus = 'passed';
+    }
+
+    // The LMS can hold a result whose answers are gone, because they didn't fit
+    // or an updated course couldn't read them. Lost answers don't undo a result.
+    const isAnswerMissing = [...assessmentsRequiringSubmission, ...assessmentsRequiringPass]
+        .some(s => !meets(s, 'requireSubmission'));
+    if (currentCompletionStatus === 'completed' && isAnswerMissing) {
+        completionStatus = 'completed';
+        successStatus = stateManager.getSuccess() || 'unknown';
     }
 
     // Persist the determined completion and success statuses.

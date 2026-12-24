@@ -295,6 +295,21 @@ describe('checkCompletion()', () => {
 
     // ── No assessments require passing → automatic success ───────────────────
 
+    it('keeps the result in the LMS when the saved answers were lost', async () => {
+        mocks.navigationActions.isOnLastSlide.mockReturnValue(true);
+        mocks.stateManager.getCompletion.mockReturnValue('completed');
+        mocks.stateManager.getSuccess.mockReturnValue('passed');
+        mocks.courseHelpers.getSlidesByType.mockResolvedValue([{ id: 'exam', assessmentId: 'exam' }]);
+        mocks.courseHelpers.getAssessmentConfigs.mockResolvedValue(new Map([
+            ['exam', { completionRequirements: { requireSubmission: true, requirePass: true } }]
+        ]));
+        mocks.assessmentManager.meetsCompletionRequirements.mockReturnValue(false);
+
+        expect(await checkCompletion()).toBe(true);
+        expect(mocks.stateManager.reportCompletion).toHaveBeenCalledWith('completed');
+        expect(mocks.stateManager.reportSuccess).toHaveBeenCalledWith('passed');
+    });
+
     it('should set success=passed when completed and no assessments require passing', async () => {
         mocks.navigationActions.isOnLastSlide.mockReturnValue(true);
         mocks.courseHelpers.getSlidesByType.mockResolvedValue([
