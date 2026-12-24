@@ -81,8 +81,9 @@ describe('LRS outage', () => {
         await learner.settle(5000);
         await course.exit();
 
+        // The player learns about Completed, and so about satisfied, from the resend
         const { sessions: [session], au } = await learner.record();
-        expect(session.verbs).toEqual(PASSED);
+        expect(session.verbs).toEqual(['launched', 'initialized', 'completed', 'passed', 'satisfied', 'terminated']);
         expect(au).toMatchObject({ isCompleted: 1, isPassed: 1 });
     });
 
