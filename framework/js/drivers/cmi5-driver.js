@@ -83,16 +83,12 @@ function sanitizeInitializationMessage(message) {
  * Classify cmi5 initialization failures without exposing launch credentials.
  * Only explicit token-expiry errors are treated as an expired session; generic
  * HTTP 400 and network/fetch failures remain actionable initialization errors.
- * @param {Error} error
- * @param {object} [options]
- * @param {boolean} [options.isTokenRefused=false] - The fetch URL answered without a token.
- *   The LMS does so when the launch was used before, e.g. after a page reload (cmi5 8.2.3).
  */
-export function classifyCmi5InitializationError(error, { isTokenRefused = false } = {}) {
+export function classifyCmi5InitializationError(error) {
     const status = error?.response?.status ?? error?.status ?? null;
     const code = error?.code || null;
     const message = sanitizeInitializationMessage(error?.message);
-    const explicitlyExpired = isTokenRefused || /(?:fetch|token|credential).{0,50}(?:expired|already used|invalid)|(?:expired|already used|invalid).{0,50}(?:fetch|token|credential)/i.test(message);
+    const explicitlyExpired = /(?:fetch|token|credential).{0,50}(?:expired|already used|invalid)|(?:expired|already used|invalid).{0,50}(?:fetch|token|credential)/i.test(message);
     const networkFailure = code === 'ERR_NETWORK' ||
         code === 'ECONNABORTED' ||
         /failed to fetch|network error|cors|load failed/i.test(message);
@@ -194,8 +190,9 @@ export class Cmi5Driver extends HttpDriverBase {
         this._onAssessmentSubmitted = () => this._markResultPending();
 
         // Outcome statements whose delivery could not be confirmed (sent during
-        // an unload, or never answered): { complete, result, score }. If the LMS
-        // rejects the resend as a duplicate, it is treated as already recorded.
+        // an unload, or never answered): { complete, completeId, result, score,
+        // resultId }. The next launch looks the ids up. If the LMS rejects a resend
+        // as a duplicate, it is treated as already recorded.
         this._unconfirmedOutcomes = null;
     }
 
@@ -276,9 +273,11 @@ export class Cmi5Driver extends HttpDriverBase {
                 this._cmi5 = new Cmi5(this._getLaunchParametersFromURL());
             }
 
+            this._requireAuthToken();
             await this._cmi5.initialize();
             this._dropEmptyMasteryScore();
             await this._prefetchState();
+            await this._confirmOutcomes();
 
             this._isConnected = true;
             logger.debug('[Cmi5Driver] Initialized via @xapi/cmi5');
@@ -293,9 +292,7 @@ export class Cmi5Driver extends HttpDriverBase {
                 return true;
             }
 
-            // null until the fetch URL answered, undefined if the answer had no token
-            const isTokenRefused = Boolean(this._cmi5?.getAuthToken) && this._cmi5.getAuthToken() === undefined;
-            const diagnostic = classifyCmi5InitializationError(error, { isTokenRefused });
+            const diagnostic = classifyCmi5InitializationError(error);
             const logContext = {
                 domain: 'cmi5',
                 operation: 'initialize',
@@ -493,7 +490,7 @@ export class Cmi5Driver extends HttpDriverBase {
     /**
      * Builds the cmi5-defined statements still owed at unload, ending with
      * Terminated. Mirrors the @xapi/cmi5 statement shapes.
-     * @returns {{ statements: object[], outcomes: { complete: boolean, result: string|null, score?: number|null } }}
+     * @returns {{ statements: object[], outcomes: { complete: boolean, completeId?: string, result: string|null, score?: number|null, resultId?: string } }}
      */
     _buildUnloadStatements(params) {
         const launchData = this._cmi5.getLaunchData?.() || {};
@@ -503,7 +500,6 @@ export class Cmi5Driver extends HttpDriverBase {
         const masteryScore = this._getMasteryScore();
         const statements = [];
         const outcomes = { complete: false, result: null };
-
         const lifecycle = (verb, result, extra = {}) => {
             const base = launchData.contextTemplate || {};
             return {
@@ -535,6 +531,7 @@ export class Cmi5Driver extends HttpDriverBase {
             if (this._completionStatus === 'completed' && !this._sentComplete) {
                 statements.push(this._builtOutcome('completed', null) || lifecycle('completed', { completion: true }, { moveOn: true }));
                 outcomes.complete = true;
+                outcomes.completeId = statements.at(-1).id;
             }
             const pending = this._pendingResult({ final: true });
             if (pending) {
@@ -544,6 +541,7 @@ export class Cmi5Driver extends HttpDriverBase {
                 }, { moveOn: true, masteryScore: masteryScore ?? undefined }));
                 outcomes.result = pending.verb;
                 outcomes.score = pending.score;
+                outcomes.resultId = statements.at(-1).id;
             }
         }
 
@@ -1041,6 +1039,57 @@ export class Cmi5Driver extends HttpDriverBase {
         }
     }
 
+    /**
+     * The LMS answers a second request to the fetch URL, as after a page reload,
+     * with 200 and an error instead of a token (cmi5 8.2.3). @xapi/cmi5 would
+     * go on without one.
+     */
+    _requireAuthToken() {
+        const getToken = this._cmi5.getAuthTokenFromLMS;
+        if (typeof getToken !== 'function') return;
+        this._cmi5.getAuthTokenFromLMS = async fetchUrl => {
+            const token = await getToken.call(this._cmi5, fetchUrl);
+            if (!token) throw new Error('The LMS gave no launch token: already used or expired');
+            return token;
+        };
+    }
+
+    /**
+     * Looks up the outcomes whose delivery the last session could not confirm.
+     * Sending them again would be refused, or recorded twice, if they did arrive.
+     * Without an answer they stay unconfirmed and are sent again.
+     */
+    async _confirmOutcomes() {
+        const { completeId, resultId, result } = this._unconfirmedOutcomes || {};
+        const [isCompleteStored, isResultStored] = await Promise.all([completeId, resultId].map(id => this._isStored(id)));
+        if (isCompleteStored) {
+            this._sentComplete = true;
+            this._settleUnconfirmed('completed');
+        }
+        if (isResultStored) {
+            this._sentResult = true;
+            this._sentSuccessStatus = result;
+            this._resultPending = false;
+            this._settleUnconfirmed(result);
+        }
+        if (isCompleteStored || isResultStored) this._bookmarkDirty = true;
+    }
+
+    async _isStored(statementId) {
+        if (!statementId) return false;
+        let timer;
+        try {
+            const timeout = new Promise(resolve => { timer = setTimeout(resolve, STATEMENT_TIMEOUT_MS); });
+            const response = await Promise.race([this._cmi5.xapi.getStatement({ statementId }), timeout]);
+            return response?.data?.id === statementId;
+        } catch (error) {
+            if (httpStatus(error) !== 404) logger.warn('[Cmi5Driver] Could not look up an unconfirmed outcome:', error?.message);
+            return false;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
     async _persistState() {
         const params = this._cmi5.getLaunchParameters();
         const xapi = this._cmi5.xapi;
@@ -1386,7 +1435,9 @@ export class Cmi5Driver extends HttpDriverBase {
                         complete: false,
                         result: null,
                         ...unconfirmed,
-                        ...(isComplete ? { complete: true } : { result: verb, score })
+                        ...(isComplete
+                            ? { complete: true, completeId: this._outcomeStatements.get(verb)?.statement.id }
+                            : { result: verb, score, resultId: this._outcomeStatements.get(verb)?.statement.id })
                     };
                     this._bookmarkDirty = true;
                 }
@@ -1394,10 +1445,19 @@ export class Cmi5Driver extends HttpDriverBase {
             }
             logger.warn(`[Cmi5Driver] LMS rejected resend of an unconfirmed ${verb} statement; treating it as already recorded`);
         }
-        if (this._unconfirmedOutcomes) {
-            const { score: savedScore, ...remaining } = { ...this._unconfirmedOutcomes, ...(isComplete ? { complete: false } : { result: null }) };
-            if (remaining.result && savedScore !== undefined) remaining.score = savedScore;
-            this._unconfirmedOutcomes = remaining.complete || remaining.result ? remaining : null;
+        this._settleUnconfirmed(verb);
+    }
+
+    /** The LMS has this outcome: its delivery is no longer in doubt. */
+    _settleUnconfirmed(verb) {
+        const unconfirmed = this._unconfirmedOutcomes;
+        if (!unconfirmed) return;
+        if (verb === 'completed') {
+            this._unconfirmedOutcomes = unconfirmed.result ? { ...unconfirmed, complete: false, completeId: undefined } : null;
+        } else {
+            this._unconfirmedOutcomes = unconfirmed.complete
+                ? { complete: true, completeId: unconfirmed.completeId, result: null }
+                : null;
         }
     }
 

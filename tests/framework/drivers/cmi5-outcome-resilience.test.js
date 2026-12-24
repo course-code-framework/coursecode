@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import Cmi5 from '@xapi/cmi5';
-import { Cmi5Driver } from '../../../framework/js/drivers/cmi5-driver.js';
+import { classifyCmi5InitializationError, Cmi5Driver } from '../../../framework/js/drivers/cmi5-driver.js';
 
 // Exercises the REAL @xapi/cmi5 library (not a mock) so the driver is held to
 // the library's own mastery-score check: pass() throws "Learner has not met
@@ -143,6 +143,54 @@ describe('an LMS that sends masteryScore: null', () => {
         passing.driver.reportSuccess('passed');
         await passing.driver._flushOutcomeStatements();
         expect(passing.verbs()).toEqual(['passed']);
+    });
+});
+
+describe('cmi5 launch that was used before', () => {
+    it('tells the learner to launch again when the fetch URL gives no token, as after a page reload', async () => {
+        const driver = new Cmi5Driver();
+        driver._cmi5 = new Cmi5(PARAMETERS);
+        driver._cmi5.getAuthTokenFromLMS = vi.fn().mockResolvedValue(undefined);
+        driver._requireAuthToken();
+        const error = await driver._cmi5.initialize().catch(reason => reason);
+        expect(classifyCmi5InitializationError(error)).toMatchObject({ category: 'session_expired', userFacing: true });
+    });
+});
+
+describe('outcomes sent while the page closed', () => {
+    const UNCONFIRMED = { complete: true, completeId: 'id-completed', result: 'failed', score: 0.4, resultId: 'id-failed' };
+
+    async function nextLaunch(getStatement) {
+        const launched = await createDriverWithRealLibrary({ masteryScore: undefined });
+        const { driver, cmi5 } = launched;
+        cmi5.xapi.getStatement = vi.fn(getStatement);
+        Object.assign(driver, {
+            _unconfirmedOutcomes: UNCONFIRMED, _resultPending: true,
+            _completionStatus: 'completed', _successStatus: 'failed', _score: 0.4
+        });
+        await driver._confirmOutcomes();
+        await driver._flushOutcomeStatements({ final: true });
+        return launched;
+    }
+
+    it('are not sent again at the next launch when the LRS has them', async () => {
+        const { driver, verbs } = await nextLaunch(async ({ statementId }) => ({ data: { id: statementId } }));
+        expect(verbs()).toEqual([]);
+        expect(driver._bookmarkState()).toMatchObject({ sentComplete: true, sentResult: true, sentSuccessStatus: 'failed' });
+        expect(driver._bookmarkState()).not.toHaveProperty('unconfirmedOutcomes');
+    });
+
+    it('are sent again, only those the LRS does not have', async () => {
+        const { verbs } = await nextLaunch(async ({ statementId }) => {
+            if (statementId === 'id-completed') return { data: { id: statementId } };
+            throw Object.assign(new Error('HTTP 404'), { response: { status: 404 } });
+        });
+        expect(verbs()).toEqual(['failed']);
+    });
+
+    it('are sent again when the LRS cannot be asked', async () => {
+        const { verbs } = await nextLaunch(async () => { throw new Error('Network Error'); });
+        expect(verbs()).toEqual(['completed', 'failed']);
     });
 });
 
@@ -306,7 +354,9 @@ describe('cmi5 emergency save on unload', () => {
         ]));
 
         const bookmarkCall = fetchMock.mock.calls.find(([url]) => url.includes('bookmark'));
-        expect(JSON.parse(bookmarkCall[1].body).unconfirmedOutcomes).toEqual({ complete: true, result: 'passed', score: 0.9 });
+        expect(JSON.parse(bookmarkCall[1].body).unconfirmedOutcomes).toEqual({
+            complete: true, completeId: statements[0].id, result: 'passed', score: 0.9, resultId: statements[1].id
+        });
         expect(fetchMock.mock.calls.some(([url]) => url.includes('suspend_data'))).toBe(true);
         expect(driver.isTerminated()).toBe(true);
     });
