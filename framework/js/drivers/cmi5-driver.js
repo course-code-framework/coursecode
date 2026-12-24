@@ -1322,7 +1322,7 @@ export class Cmi5Driver extends HttpDriverBase {
     _pendingResult({ final = false } = {}) {
         // Also covers a Failed sent before an exit that did not finish: Passed
         // goes out next session
-        if (this._resultSentThisSession || this._sentSuccessStatus === 'passed') {
+        if (this._resultSentThisSession) {
             this._logKeptPass();
             return null;
         }
