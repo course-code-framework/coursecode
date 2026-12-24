@@ -304,6 +304,7 @@ export class Scorm2004Driver extends ScormDriverBase {
     // ============================================================================
 
     setBookmark(location) {
+        this._setValue('cmi.location', location);
         this._cmiCache.bookmark = location;
     }
 
