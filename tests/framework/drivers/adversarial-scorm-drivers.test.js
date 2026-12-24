@@ -74,6 +74,18 @@ describe('SCORM Driver Utilities', () => {
         }).learner_response).toBe('t');
     });
 
+    it('keeps the ID and objectives of a SCORM 1.2 true/false interaction', () => {
+        expect(serializeInteractionForScorm12({
+            id: 'exam_sky_attempt-1', type: 'true-false', learner_response: 'false', objectives: ['obj-exam']
+        })).toMatchObject({ id: 'exam_sky_attempt-1', learner_response: 'f', objectives: ['obj-exam'] });
+    });
+
+    it('separates fill-in blanks with a comma in SCORM 1.2', () => {
+        expect(serializeInteractionForScorm12({
+            id: 'q', type: 'fill-in', learner_response: 'hello[,]world'
+        }).learner_response).toBe('hello,world');
+    });
+
     it('maps objective success even when completion is not separately supplied', () => {
         expect(mapObjectiveStatusTo12(undefined, 'passed')).toBe('passed');
         expect(mapObjectiveStatusTo12(undefined, 'failed')).toBe('failed');

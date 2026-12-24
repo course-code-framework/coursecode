@@ -166,6 +166,7 @@ export class Scorm2004Driver extends ScormDriverBase {
                     this._isConnected = true;
                     this._isRecovered = true;
                     this._populateCache();
+                    this._markAttemptIncomplete();
                     return true;
                 } else {
                     logger.error('[Scorm2004Driver] Could not get raw API handle for recovery.');
@@ -179,6 +180,7 @@ export class Scorm2004Driver extends ScormDriverBase {
 
         this._isConnected = true;
         this._populateCache();
+        this._markAttemptIncomplete();
         logger.debug('[Scorm2004Driver] Initialize() completed successfully via pipwerks');
         return true;
     }
@@ -650,6 +652,23 @@ export class Scorm2004Driver extends ScormDriverBase {
             this._throwScormError('SetValue', `Failed to set value for "${key}"`, error, {
                 key,
                 valuePreview: stringValue.substring(0, 50)
+            });
+        }
+    }
+
+    /**
+     * Until the course reports a status, a SCORM 2004 LMS records "unknown", so
+     * its reports can't tell a learner who has started from one with no data.
+     */
+    _markAttemptIncomplete() {
+        if (!['unknown', 'not attempted'].includes(this._cmiCache.completionStatus)) return;
+        try {
+            this.reportCompletion('incomplete');
+        } catch (error) {
+            logger.warn('[Scorm2004Driver] Could not set the initial completion_status to incomplete', {
+                domain: 'scorm',
+                operation: 'markAttemptIncomplete',
+                error: error.message
             });
         }
     }

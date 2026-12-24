@@ -1,0 +1,32 @@
+name: coursecode-moodle
+services:
+  db:
+    image: postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+    environment:
+      POSTGRES_DB: moodle
+      POSTGRES_USER: moodle
+      POSTGRES_PASSWORD: moodle
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -U moodle
+      interval: 1s
+      retries: 60
+  lms:
+    # Tag 8.3, 2026-12-20
+    image: moodlehq/moodle-php-apache@sha256:ef0eb964e9490b1f5d2a0d1afd22182ad46aca2713c7960ca05a87815cef4287
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ['80:80']
+    environment:
+      PHP_INI-upload_max_filesize: 200M
+      PHP_INI-post_max_size: 210M
+      PHP_INI-max_input_vars: '5000'
+    volumes:
+      - ../.work/moodle:/var/www/html
+      - ./config.php:/var/www/html/config.php:ro
+      - ./cli:/harness:ro
+      - ../.work/packages:/packages:ro
+    networks:
+      default:
+        aliases: [lms.test]

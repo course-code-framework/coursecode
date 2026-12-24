@@ -44,11 +44,39 @@ function resetManager() {
     stateManager._domains.clearState();
 }
 
+describe('StateManager: a session that ends without an exit resumes', () => {
+    const connection = mocks.lmsConnection;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        Object.assign(connection, {
+            initialize: vi.fn().mockResolvedValue(true), setupLifecycleHandlers: vi.fn(), getDriver: vi.fn()
+        });
+    });
+
+    it('sets the exit mode to suspend at launch', async () => {
+        await stateManager.initializeConnection();
+        expect(connection.setExitMode.mock.calls).toEqual([['suspend']]);
+    });
+
+    it('starts the course when the LMS refuses the exit mode', async () => {
+        connection.setExitMode.mockImplementationOnce(() => { throw new Error('refused'); });
+        await expect(stateManager.initializeConnection()).resolves.toBe(true);
+    });
+});
+
 describe('StateManager: suspend_data overflow never blocks exit', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         resetManager();
         mocks.lmsConnection.getSuspendData.mockReturnValue(null);
+    });
+
+    it('keeps a finished course resumable, so reopening it cannot lose the pass', async () => {
+        stateManager.initialize();
+        mocks.lmsConnection.setExitMode.mockClear();
+        await stateManager.exitCourseComplete();
+        expect(mocks.lmsConnection.setExitMode.mock.calls.at(-1)).toEqual(['suspend']);
     });
 
     it('exitCourseWithSuspend reaches terminate when suspend_data cannot fit', async () => {
