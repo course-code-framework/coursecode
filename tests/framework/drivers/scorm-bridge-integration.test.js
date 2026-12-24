@@ -47,6 +47,7 @@ function createLms(version, initial) {
 describe('ProxyDriver through the real SCORM bridge', () => {
     const originalWindow = globalThis.window;
     const originalDocument = globalThis.document;
+    let usePorts;
     let lmsWindow;
     let courseWindow;
 
@@ -56,7 +57,8 @@ describe('ProxyDriver through the real SCORM bridge', () => {
             addEventListener: (type, cb) => { (listeners[type] ||= []).push(cb); },
             removeEventListener: (type, cb) => { listeners[type] = (listeners[type] || []).filter(l => l !== cb); },
             dispatch: (type, event) => (listeners[type] || []).forEach(cb => cb(event)),
-            postMessage: data => queueMicrotask(() => target.dispatch('message', { data, origin, source: getSource() }))
+            // Without ports: a course or package built with 0.6.0 or earlier
+            postMessage: (data, _origin, ports) => queueMicrotask(() => target.dispatch('message', { data, origin, source: getSource(), ports: usePorts ? ports : undefined }))
         };
         return target;
     }
@@ -75,6 +77,8 @@ describe('ProxyDriver through the real SCORM bridge', () => {
         lmsWindow = createTarget(() => courseWindow, 'https://cdn.example');
         courseWindow = createTarget(() => lmsWindow, 'https://lms.example');
         courseWindow.parent = lmsWindow;
+        lmsWindow.location = { reload: vi.fn() };
+        usePorts = false;
         courseWindow.location = { ancestorOrigins: [] };
         globalThis.window = courseWindow;
         globalThis.document = { referrer: '' };
@@ -140,5 +144,73 @@ describe('ProxyDriver through the real SCORM bridge', () => {
         lms.finishSucceeds = true;
         lmsWindow.dispatch('pagehide', {});
         expect(lms.calls).toEqual(['finish', 'finish']);
+    });
+
+    describe('the page going away', () => {
+        const launch = async (version, initial = {}) => {
+            const lms = createLms(version, initial);
+            startBridge(`scorm${version}`, lms);
+            const driver = new ProxyDriver(`scorm${version}`);
+            await driver.initialize();
+            return { lms, driver };
+        };
+
+        it('delivers the state staged on beforeunload in one go, and leaves the session open', async () => {
+            usePorts = true;
+            const { lms, driver } = await launch('1.2', { 'cmi.core.lesson_status': 'incomplete' });
+            const started = performance.now();
+            driver.saveBeforeUnload(() => {
+                driver.setSuspendData({ note: 'last' });
+                driver.setExitMode('suspend');
+            });
+            expect(performance.now() - started).toBeGreaterThanOrEqual(250);
+            await vi.waitFor(() => expect(lms.data['cmi.core.exit']).toBe('suspend'));
+            expect(lms.data['cmi.suspend_data']).toBeTruthy();
+            expect(lms.calls).toEqual([]);
+            lmsWindow.dispatch('pagehide', {});
+            expect(lms.calls).toEqual(['finish']);
+            driver._stopListening('test over');
+        });
+
+        it('sends window messages to an older package, without waiting', async () => {
+            const { lms, driver } = await launch('1.2', { 'cmi.core.lesson_status': 'incomplete' });
+            const started = performance.now();
+            driver.saveBeforeUnload(() => driver.setBookmark('last'));
+            expect(performance.now() - started).toBeLessThan(200);
+            await vi.waitFor(() => expect(lms.data['cmi.core.lesson_location']).toBe('last'));
+        });
+
+        it('suspends an unfinished course and gives it a status', async () => {
+            const { lms } = await launch('2004', { 'cmi.completion_status': 'unknown' });
+            lmsWindow.dispatch('pagehide', {});
+            expect(lms.data).toMatchObject({ 'cmi.completion_status': 'incomplete', 'cmi.exit': 'suspend' });
+        });
+
+        it('counts a status the LMS refuses with 403 as unset', async () => {
+            const { lms, driver } = await launch('2004', { 'cmi.entry': 'ab-initio' });
+            await driver.terminate();
+            expect(lms.data['cmi.completion_status']).toBe('incomplete');
+        });
+
+        it('suspends a completed course too, so the next launch keeps the pass', async () => {
+            const { lms, driver } = await launch('2004', { 'cmi.completion_status': 'incomplete' });
+            driver.reportCompletion('completed');
+            driver.setExitMode('normal');
+            await driver.commit();
+            expect(lms.data['cmi.exit']).toBe('suspend');
+            lmsWindow.dispatch('pagehide', {});
+            expect(lms.data).toMatchObject({ 'cmi.completion_status': 'completed', 'cmi.exit': 'suspend' });
+        });
+
+        it('starts over when the browser restores the page after the session ended', async () => {
+            const { driver } = await launch('2004', { 'cmi.completion_status': 'incomplete' });
+            lmsWindow.dispatch('pageshow', { persisted: true });
+            expect(lmsWindow.location.reload).not.toHaveBeenCalled();
+            driver.emergencySave();
+            expect(driver.isTerminated()).toBe(true); // so the course reloads too, with older packages
+            lmsWindow.dispatch('pagehide', {});
+            lmsWindow.dispatch('pageshow', { persisted: true });
+            expect(lmsWindow.location.reload).toHaveBeenCalledOnce();
+        });
     });
 });

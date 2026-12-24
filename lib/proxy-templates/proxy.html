@@ -15,7 +15,11 @@
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         html, body { width: 100%; height: 100%; overflow: hidden; }
-        iframe { width: 100%; height: 100%; border: none; }
+        body { display: flex; flex-direction: column; }
+        iframe { width: 100%; flex: 1; min-height: 0; border: none; }
+        #notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px; background: #fff4ce; color: #1f2937; font: 14px/1.4 system-ui, sans-serif; }
+        #notice[hidden] { display: none; }
+        #notice button { padding: 4px 12px; border: 1px solid #1f2937; border-radius: 4px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
         .loading {
             position: absolute;
             top: 50%;
@@ -38,6 +42,10 @@
     </style>
 </head>
 <body>
+    <div id="notice" role="alert" hidden>
+        <span>The course has not started. Check your internet connection, then try again.</span>
+        <button type="button">Try again</button>
+    </div>
     <div class="loading" id="loading">
         <div class="spinner"></div>
         <div>Loading course...</div>
@@ -60,16 +68,32 @@
         const iframe = document.getElementById('course');
         const loading = document.getElementById('loading');
         
+        const notice = document.getElementById('notice');
+        // The frame is another site, so a failed load can't be read. A running
+        // course always starts with a handshake. The notice leaves the frame
+        // usable: the page there may explain what is wrong.
+        const START_TIMEOUT_MS = 20000;
+        let startTimer = null;
+
+        function loadCourse() {
+            notice.hidden = true;
+            clearTimeout(startTimer);
+            startTimer = setTimeout(function() { notice.hidden = false; }, START_TIMEOUT_MS);
+            iframe.src = COURSE_URL;
+        }
+
         iframe.onload = function() {
             loading.style.display = 'none';
             iframe.style.display = 'block';
         };
-        
-        iframe.onerror = function() {
-            loading.innerHTML = '<div style="color:#c00">Failed to load course</div>';
-        };
-        
-        iframe.src = COURSE_URL;
+        notice.querySelector('button').onclick = loadCourse;
+        window.addEventListener('message', function(event) {
+            if (event.source !== iframe.contentWindow || event.data?.type !== 'scorm-proxy-handshake') return;
+            clearTimeout(startTimer);
+            notice.hidden = true;
+        });
+
+        loadCourse();
     </script>
 </body>
 </html>

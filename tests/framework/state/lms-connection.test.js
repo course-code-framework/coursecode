@@ -232,5 +232,23 @@ describe('LMSConnection diagnostics and compatibility', () => {
         expect(conn.keepAliveInterval).toBeNull();
         expect(exitSpy).not.toHaveBeenCalled();
     });
-});
 
+    it('saves on beforeunload through a driver that needs it, without ending the session', () => {
+        const addEventListener = vi.fn();
+        vi.stubGlobal('window', { addEventListener });
+        const stage = vi.spyOn(stateManager, 'prepareEmergencySave').mockImplementation(() => {});
+        const conn = new LMSConnection();
+        conn.format = 'scorm1.2-proxy';
+        conn.driver = createDriverStub({ saveBeforeUnload: vi.fn(save => save()), emergencySave: vi.fn() });
+        conn.setupLifecycleHandlers();
+        const beforeunload = addEventListener.mock.calls.find(([event]) => event === 'beforeunload')[1];
+
+        beforeunload();
+        expect(stage).toHaveBeenCalledOnce();
+        expect(conn.driver.emergencySave).not.toHaveBeenCalled();
+
+        conn.driver = createDriverStub(); // SCORM packages save on pagehide
+        beforeunload();
+        expect(stage).toHaveBeenCalledOnce();
+    });
+});

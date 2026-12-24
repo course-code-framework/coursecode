@@ -348,7 +348,7 @@ These are written directly by `stateManager` semantic methods and are **not** pa
 | `cmi.success_status` | `stateManager.reportSuccess()` | `passed` / `failed` / `unknown` | |
 | `cmi.progress_measure` | `stateManager.updateProgressMeasure()` | `0` – `1` | Fraction of slides visited |
 | `cmi.location` | `stateManager.setBookmark()` | Slide ID string | Authoritative bookmark |
-| `cmi.exit` | `stateManager.exitCourseWithSuspend()` | `suspend` / `normal` | Set on exit |
+| `cmi.exit` | `stateManager.exitCourseWithSuspend()` | `suspend` / `normal` | Set on exit. Closing the window suspends; proxy packages always suspend |
 | `cmi.session_time` | `stateManager.terminate()` | ISO 8601 duration | Calculated on terminate |
 
 ---

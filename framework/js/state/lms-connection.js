@@ -351,12 +351,7 @@ class LMSConnection {
             if (event.persisted && endedByUnload) window.location.reload();
         });
 
-        // Layer 4: Auto-Terminate on Unload (Emergency Save)
-        window.addEventListener('pagehide', () => {
-            if (this.isTerminated) return;
-
-            logger.debug('[LMSConnection] Page unload detected. Attempting emergency save...');
-
+        const stageState = () => {
             try {
                 stateManager.prepareEmergencySave();
             } catch (error) {
@@ -368,6 +363,21 @@ class LMSConnection {
                     stack: error.stack
                 });
             }
+        };
+
+        // A driver that reaches the LMS through another page can't save once the
+        // pages are being hidden, so it saves while they are asked to close.
+        window.addEventListener('beforeunload', () => {
+            if (!this.isTerminated) this.driver?.saveBeforeUnload?.(stageState);
+        });
+
+        // Layer 4: Auto-Terminate on Unload (Emergency Save)
+        window.addEventListener('pagehide', () => {
+            if (this.isTerminated) return;
+
+            logger.debug('[LMSConnection] Page unload detected. Attempting emergency save...');
+
+            stageState();
 
             // The driver finishes the session with its synchronous/keepalive
             // unload transport: SCORM drivers commit and Terminate/LMSFinish

@@ -38,8 +38,20 @@ import {
 } from './suspend-data-trimming.js';
 import { formatDescriptionForScorm2004, serializeInteractionForScorm12 } from '../validation/scorm-validators.js';
 
-// Message timeout (ms) — if proxy doesn't respond, something is wrong
-const MESSAGE_TIMEOUT = 5000;
+// The bridge answers a handshake at once. A call waits for the LMS, which can be
+// slow, and calls sent together wait for each other.
+const HANDSHAKE_TIMEOUT = 10000;
+const MESSAGE_TIMEOUT = 30000;
+
+// How long to hold the closing page so the LMS gets the last calls. A slow LMS
+// needs longer: about eight calls, at its usual pace.
+const UNLOAD_HOLD_MS = 250;
+const MAX_UNLOAD_HOLD_MS = 2000;
+
+function spin(ms) {
+    const start = performance.now();
+    while (performance.now() - start < ms) { /* browsers refuse anything that waits here */ }
+}
 
 /**
  * ProxyDriver — LMSDriver implementation via postMessage
@@ -52,6 +64,13 @@ export class ProxyDriver {
         this._msgId = 0;
         this._pending = new Map(); // id -> { resolve, reject, timeout }
         this._pendingWrites = [];
+
+        // How calls reach the bridge: through a port, or as window messages to
+        // proxy packages built with 0.6.0 or earlier
+        this._port = null;
+        this._unloadBatch = null; // calls made while the page closes, sent as one
+        this._holdFrame = null;
+        this._lmsMs = Infinity;   // the LMS's quickest answer
 
         // Origin of the parent proxy frame (set during initialize)
         // Used for postMessage origin validation
@@ -147,6 +166,7 @@ export class ProxyDriver {
 
                 // Pre-fetch all needed values for synchronous access
                 await this._prefetch();
+                this._addHoldFrame();
 
                 return true;
             }
@@ -211,15 +231,36 @@ export class ProxyDriver {
         }
     }
 
+    /**
+     * Saves while the page is asked whether it may close. By pagehide the
+     * proxy page is already gone, and calls sent then reach nobody. The learner
+     * may still stay, so the session stays open; the bridge ends it.
+     * @param {function(): void} stage - Writes the newest state to this driver
+     */
+    saveBeforeUnload(stage) {
+        if (!this._isConnected || this._isTerminated || !this._parentOrigin) return;
+        if (this._port) this._unloadBatch = [];
+        try {
+            stage();
+            this._post({ type: 'scorm-proxy-request', id: null, method: 'Commit', args: [] });
+        } finally {
+            const requests = this._unloadBatch;
+            this._unloadBatch = null;
+            if (requests) {
+                this._port.postMessage({ type: 'scorm-proxy-batch', requests });
+                spin(Math.min(MAX_UNLOAD_HOLD_MS, UNLOAD_HOLD_MS + (Number.isFinite(this._lmsMs) ? 8 * this._lmsMs : 0)));
+            }
+        }
+    }
+
+    /** The course page is going away, perhaps without the proxy page around it. */
     emergencySave() {
         if (!this._isConnected || this._isTerminated || !this._parentOrigin) return;
         try {
-            window.parent.postMessage({
-                type: 'scorm-proxy-request',
-                id: null,
-                method: 'EmergencySave',
-                args: []
-            }, this._parentOrigin);
+            this._post({ type: 'scorm-proxy-request', id: null, method: 'EmergencySave', args: [] });
+            // Restored from the back/forward cache, this page must not go on
+            // saving: the bridge has ended the session.
+            this._isTerminated = true;
         } catch (error) {
             logger.error('ProxyDriver: Emergency save message failed', {
                 domain: 'scorm-proxy',
@@ -445,9 +486,14 @@ export class ProxyDriver {
         if (timestamp) await this._setOptionalValue(`${prefix}.timestamp`, timestamp);
     }
 
-    setExitMode(mode) {
+    /**
+     * Always suspends, also after "Complete & Exit": a normal exit ends the
+     * attempt, and a SCORM 2004 LMS then starts the next launch without the
+     * learner's pass and progress.
+     */
+    setExitMode(_mode) {
         const key = this._baseFormat === 'scorm1.2' ? 'cmi.core.exit' : 'cmi.exit';
-        this._sendSetValue(key, mode === 'suspend' ? 'suspend' : '');
+        this._sendSetValue(key, 'suspend');
     }
 
     // =========================================================================
@@ -681,6 +727,28 @@ export class ProxyDriver {
     // Private: postMessage Transport
     // =========================================================================
 
+    _post(message) {
+        if (this._unloadBatch) this._unloadBatch.push(message);
+        else if (this._port) this._port.postMessage(message);
+        else window.parent.postMessage(message, this._parentOrigin);
+    }
+
+    /**
+     * Chrome sends window messages only after a beforeunload handler returns,
+     * so this page can't hold itself open for them. A sandboxed frame, which
+     * runs in its own process, answers late instead (desktop Chrome and Edge).
+     */
+    _addHoldFrame() {
+        if (this._port || this._holdFrame || !document.documentElement) return;
+        const frame = document.createElement('iframe');
+        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.setAttribute('aria-hidden', 'true');
+        frame.style.display = 'none';
+        frame.srcdoc = `<script>addEventListener('beforeunload',function(){var s=performance.now();while(performance.now()-s<${UNLOAD_HOLD_MS});})</script>`;
+        document.documentElement.appendChild(frame);
+        this._holdFrame = frame;
+    }
+
     _startListening() {
         if (this._isListening) return;
         window.addEventListener('message', this._handleMessage);
@@ -698,6 +766,10 @@ export class ProxyDriver {
             pending.reject(new Error(`ProxyDriver: Request cancelled because ${reason}`));
         }
         this._pending.clear();
+        this._port?.close();
+        this._port = null;
+        this._holdFrame?.remove();
+        this._holdFrame = null;
         if (this._handshake) {
             clearTimeout(this._handshake.timeout);
             this._handshake.reject(new Error(`ProxyDriver: Handshake cancelled because ${reason}`));
@@ -729,15 +801,16 @@ export class ProxyDriver {
             const timeout = setTimeout(() => {
                 this._handshake = null;
                 reject(new Error('ProxyDriver: Timeout waiting for secure proxy handshake'));
-            }, MESSAGE_TIMEOUT);
+            }, HANDSHAKE_TIMEOUT);
 
-            this._handshake = { nonce, resolve, reject, timeout };
+            const channel = new MessageChannel();
+            this._handshake = { nonce, resolve, reject, timeout, port: channel.port1 };
             try {
                 window.parent.postMessage({
                     type: 'scorm-proxy-handshake',
                     nonce,
                     baseFormat: this._baseFormat
-                }, targetOrigin);
+                }, targetOrigin, [channel.port2]);
             } catch (error) {
                 clearTimeout(timeout);
                 this._handshake = null;
@@ -808,15 +881,10 @@ export class ProxyDriver {
                 reject(new Error(`ProxyDriver: Timeout waiting for ${method} response`));
             }, MESSAGE_TIMEOUT);
 
-            this._pending.set(id, { resolve, reject, timeout });
+            this._pending.set(id, { resolve, reject, timeout, sentAt: performance.now() });
 
             try {
-                window.parent.postMessage({
-                    type: 'scorm-proxy-request',
-                    id,
-                    method,
-                    args
-                }, this._parentOrigin);
+                this._post({ type: 'scorm-proxy-request', id, method, args });
             } catch (error) {
                 clearTimeout(timeout);
                 this._pending.delete(id);
@@ -843,6 +911,10 @@ export class ProxyDriver {
                 return;
             }
             this._parentOrigin = event.origin;
+            if (data.port) {
+                this._port = handshake.port;
+                this._port.onmessage = ({ data: response }) => this._handleResponse(response);
+            }
             handshake.resolve(true);
             return;
         }
@@ -857,7 +929,10 @@ export class ProxyDriver {
             return;
         }
 
-        const { id, result, error } = data;
+        this._handleResponse(data);
+    }
+
+    _handleResponse({ id, result, error }) {
         const pending = this._pending.get(id);
 
         if (!pending) {
@@ -867,6 +942,7 @@ export class ProxyDriver {
 
         clearTimeout(pending.timeout);
         this._pending.delete(id);
+        this._lmsMs = Math.min(this._lmsMs, performance.now() - pending.sentAt);
 
         if (error) {
             pending.reject(new Error(error));
