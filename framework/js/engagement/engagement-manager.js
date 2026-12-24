@@ -35,6 +35,8 @@ class EngagementManager {
         this.isInitialized = false;
         this.courseConfig = null;
         this._timeTrackingIntervals = new Map();
+        /** Slide whose interactions the interaction registry currently holds */
+        this._interactionSlideId = null;
     }
 
     /**
@@ -247,7 +249,7 @@ class EngagementManager {
         if (!slideState) return null;
         const requirementsConfig = this._getRequirementsFromConfig(slideId);
         const requirements = requirementsConfig?.requirements || [];
-        return calculateProgress(slideId, slideState.tracked, requirements, strategies, this._buildContext(slideId));
+        return calculateProgress(slideId, slideState.tracked, requirements, strategies, this._buildContext(slideId, slideState), requirementsConfig);
     }
 
     // =========================================================================
@@ -281,7 +283,7 @@ class EngagementManager {
 
         for (const req of requirements) {
             try {
-                const result = this._evaluateRequirement(slideId, req, slideState.tracked);
+                const result = this._evaluateRequirement(slideId, req, slideState);
                 if (!result.met) {
                     unmetRequirements.push(result);
                 }
@@ -309,7 +311,7 @@ class EngagementManager {
 
         let progress = {};
         try {
-            progress = calculateProgress(slideId, slideState.tracked, requirements, strategies, this._buildContext(slideId));
+            progress = calculateProgress(slideId, slideState.tracked, requirements, strategies, this._buildContext(slideId, slideState), requirementsConfig);
         } catch (error) {
             logger.error(`[EngagementManager] Error calculating progress for slide "${slideId}": ${error.message}`);
         }
@@ -322,18 +324,20 @@ class EngagementManager {
     }
 
     /** @private */
-    _evaluateRequirement(slideId, requirement, tracked) {
+    _evaluateRequirement(slideId, requirement, slideState) {
         const strategy = strategies[requirement.type];
         if (!strategy) {
             throw new Error(`[EngagementManager] Unknown requirement type: ${requirement.type}. Valid types: ${validTypes.join(', ')}.`);
         }
-        return strategy.evaluate(requirement, tracked, this._buildContext(slideId));
+        return strategy.evaluate(requirement, slideState.tracked, this._buildContext(slideId, slideState));
     }
 
     /** @private */
-    _buildContext(slideId) {
+    _buildContext(slideId, slideState) {
         return {
             slideId,
+            isCurrentSlide: !this._interactionSlideId || this._interactionSlideId === slideId,
+            wasComplete: slideState?.complete === true,
             stateManager,
             interactionRegistry: window.CourseCode?.interactionRegistry,
             formatTime: formatTimeHuman,

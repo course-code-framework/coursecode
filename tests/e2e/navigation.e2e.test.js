@@ -6,9 +6,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { launchBrowser, loadCourse } from './helpers/setup.js';
+import { launchBrowser, loadCourse, COURSE_URL } from './helpers/setup.js';
 import { goToSlide, getCurrentSlide, automation, waitForReady } from './helpers/automation.js';
-import { URL } from './helpers/setup.js';
 
 describe('Navigation', () => {
     let browser, page, frame;
@@ -144,7 +143,7 @@ describe('Navigation', () => {
             await new Promise(r => setTimeout(r, 800));
 
             // Reload the page
-            await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 15000 });
+            await page.goto(COURSE_URL, { waitUntil: 'domcontentloaded', timeout: 15000 });
 
             // Re-acquire iframe
             frame = await waitForReady(page);

@@ -350,7 +350,10 @@ class AccessibilityManager {
         });
         document.addEventListener('click', (e) => {
             if (menuOpen && !accessibilityMenu.contains(e.target) && !accessibilityButton.contains(e.target)) {
+                // Closing the issue report returns focus to its menu item, which is about to be hidden
+                const menuHadFocus = accessibilityMenu.contains(document.activeElement);
                 toggleMenu(false);
+                if (menuHadFocus) accessibilityButton.focus();
             }
         });
     }
@@ -433,7 +436,7 @@ class AccessibilityManager {
             `,
             config: { closeOnBackdrop: true, closeOnEscape: true },
             onOpen: () => {
-                const _form = document.getElementById('report-issue-form');
+                const form = document.getElementById('report-issue-form');
                 const submitBtn = document.getElementById('report-issue-submit');
                 const textarea = document.getElementById('report-issue-description');
                 const statusDiv = document.getElementById('report-issue-status');
@@ -469,9 +472,9 @@ class AccessibilityManager {
                         statusDiv.className = 'report-issue-status success';
                         statusDiv.hidden = false;
 
-                        // Close modal after a short delay
+                        // Close modal after a short delay, unless the learner already did
                         setTimeout(() => {
-                            Modal.hide();
+                            if (form?.isConnected) Modal.hide();
                         }, 2000);
                     } else {
                         statusDiv.textContent = result.message;

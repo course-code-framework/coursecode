@@ -82,12 +82,12 @@ export function init(element) {
                 const val = data[key];
                 // Handle arrays by joining them
                 const displayVal = Array.isArray(val) ? val.join(', ') : val;
-                text = text.replace(new RegExp(`{${key}}`, 'g'), displayVal);
+                text = text.replaceAll(`{${key}}`, () => displayVal);
             });
             // Also try to replace {value} with the object itself if it wasn't an object with keys
             // but here we assume data IS the object containing keys.
         } else {
-            text = text.replace('{value}', data);
+            text = text.replaceAll('{value}', () => data);
         }
         
         element.textContent = text;

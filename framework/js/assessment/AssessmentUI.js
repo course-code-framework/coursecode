@@ -96,6 +96,26 @@ function showUnansweredModal(unansweredIndices, allowSubmission, onConfirm) {
     });
 }
 
+const QUESTION_SUMMARY_LENGTH = 60;
+
+/**
+ * One-line plain-text summary of a question for the review list. Prompts may
+ * contain markup, which can't be cut at a fixed length. Inline fill-in questions
+ * have a template instead of a prompt; their blanks are shown as ___.
+ * @param {object} question - Question config
+ * @returns {string} HTML-safe text
+ */
+export function summarizeQuestion(question) {
+    const source = question.prompt || question.questionText ||
+        question.template?.replace(/\{\{\w+\}\}/g, '___') || 'Question';
+
+    const template = document.createElement('template');
+    template.innerHTML = source;
+    const text = template.content.textContent.replace(/\s+/g, ' ').trim() || 'Question';
+
+    return escapeHTML(text.length > QUESTION_SUMMARY_LENGTH ? `${text.slice(0, QUESTION_SUMMARY_LENGTH)}...` : text);
+}
+
 export function createAssessmentUI(config, stateManager, questionInstances) {
     // FAIL FAST validation of critical parameters
     if (!config || !config.id) {
@@ -266,9 +286,7 @@ export function createAssessmentUI(config, stateManager, questionInstances) {
             const statusClass = isAnswered ? 'bg-success text-white' : 'bg-gray-200 text-muted';
             const statusText = isAnswered ? 'Answered' : 'Not Answered';
 
-            // Use prompt property (standard across all interaction types)
-            const questionText = q.prompt || q.questionText || 'Question';
-            const displayText = questionText.length > 60 ? questionText.substring(0, 60) + '...' : questionText;
+            const displayText = summarizeQuestion(q);
 
             return `
         <li class="flex justify-between items-center p-3 bg-gray-50 rounded">

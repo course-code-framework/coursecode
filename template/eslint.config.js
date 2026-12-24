@@ -4,6 +4,7 @@ export default [
   {
     ignores: [
       'dist/**',
+      'course-preview/**',
       'node_modules/**',
       '*.min.js',
       '**/vendor/**',

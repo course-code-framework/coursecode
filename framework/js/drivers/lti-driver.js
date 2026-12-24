@@ -36,6 +36,7 @@ export class LtiDriver extends HttpDriverBase {
         // Host state endpoint for suspend_data persistence
         this._stateEndpoint = null;
         this._gradeDirty = false;
+        this._gradeInFlight = false;
         this._gradeFingerprint = null;
     }
 
@@ -186,6 +187,10 @@ export class LtiDriver extends HttpDriverBase {
 
         const stateKey = this._getStateKey();
         if (!stateKey) return;
+
+        // Unloading cancels a grade request that is still in flight, so that
+        // grade is not delivered yet. Re-sending the latest score is idempotent.
+        if (this._gradeInFlight) this._gradeDirty = true;
 
         // Highest priority first: the pending grade is the smallest and most
         // important payload, and keepalive/beacon requests share a 64KiB budget.
@@ -551,11 +556,14 @@ export class LtiDriver extends HttpDriverBase {
         // score reported while the request is in flight is sent next time.
         const fingerprint = this._currentGradeFingerprint();
         this._gradeDirty = false;
+        this._gradeInFlight = true;
         try {
             await this._postScore();
         } catch (error) {
             this._gradeDirty = true;
             throw error;
+        } finally {
+            this._gradeInFlight = false;
         }
         this._gradeFingerprint = fingerprint;
         // Acknowledge the outbox only after AGS accepts the score. If this

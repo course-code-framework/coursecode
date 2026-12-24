@@ -8,7 +8,8 @@
 import * as NavigationState from './NavigationState.js';
 import * as NavigationUI from './NavigationUI.js';
 import {
-    shouldBypassEngagement
+    shouldBypassEngagement,
+    getTimeOnSlideMs
 } from './navigation-helpers.js';
 import {
     isSlideInSequence,
@@ -43,6 +44,9 @@ let isNavigating = false;
 // Engagement progress handlers for current slide
 let currentEngagementProgressHandler = null;
 let currentEngagementCompleteHandler = null;
+
+// Re-syncs navigation when time spent on the current slide opens a timeOnSlide gate
+let timeGateTimer = null;
 
 // ===== ERROR HANDLING =====
 
@@ -175,7 +179,7 @@ export async function init(courseSlides, viewManagerInstance, courseMenuTree = [
                 throw _createNavigationError('resume', errorMessage, errorContext);
             } else {
                 // Production mode: Gracefully recover by starting from the beginning
-                logger.warn(`[NavigationActions] ${errorMessage} Reverting to slide 0.`);
+                logger.warn(`[NavigationActions] ${errorMessage} Reverting to the first slide.`);
                 eventBus.emit('state:recovered', {
                     domain: 'navigation',
                     message: errorMessage,
@@ -183,7 +187,7 @@ export async function init(courseSlides, viewManagerInstance, courseMenuTree = [
                     action: 'reverted_to_slide_0'
                 });
                 // Fall through to FIRST LAUNCH behavior
-                const initialIndex = 0;
+                const initialIndex = _getFirstIncludedIndex();
                 NavigationState.setCurrentSlideIndex(initialIndex);
                 initialSlideId = slides[initialIndex]?.id;
                 NavigationState.clearResumeSlideId();
@@ -197,8 +201,9 @@ export async function init(courseSlides, viewManagerInstance, courseMenuTree = [
             NavigationState.clearResumeSlideId();
         }
     } else {
-        // FIRST LAUNCH: Start at beginning (currentSlideIndex defaults to 0 in NavigationState)
-        const initialIndex = NavigationState.getCurrentSlideIndex();
+        // FIRST LAUNCH: Start at the first slide that is part of the sequence
+        const initialIndex = _getFirstIncludedIndex();
+        NavigationState.setCurrentSlideIndex(initialIndex);
         initialSlideId = slides[initialIndex]?.id;
         logger.debug('[NavigationActions] First launch. Starting at slide index:', initialIndex);
     }
@@ -314,6 +319,16 @@ export async function init(courseSlides, viewManagerInstance, courseMenuTree = [
     }
 
     logger.debug('NavigationActions initialized.');
+}
+
+/**
+ * Index of the slide a new learner starts on. An opening slide with sequence
+ * rules may not be included yet. Falls back to 0, which reports the problem.
+ * @private
+ * @returns {number}
+ */
+function _getFirstIncludedIndex() {
+    return Math.max(0, slides.findIndex(slide => isSlideInSequence(slide, stateManager, assessmentConfigs)));
 }
 
 /**
@@ -495,6 +510,67 @@ function _getPreviousIncludedSlideInfo(currentIndex) {
     };
 }
 
+/**
+ * Resolves where the Next button leads from a slide: the slide's own
+ * navigation.controls.nextTarget/exitTarget when set (as goToNextAvailableSlide
+ * does), otherwise the next slide in the sequence.
+ * @private
+ * @param {number} currentIndex - Index of the current slide.
+ * @returns {{index: number|null, slide: object|null, accessCheck: {allowed: boolean, message: string|null}}}
+ */
+function _getNextButtonTargetInfo(currentIndex) {
+    const controls = slides[currentIndex]?.navigation?.controls;
+    const targetId = controls?.nextTarget || controls?.exitTarget;
+    if (!targetId) return _getNextIncludedSlideInfo(currentIndex);
+
+    const index = slides.findIndex(slide => slide.id === targetId);
+    if (index === -1) return { index: null, slide: null, accessCheck: { allowed: true, message: null } };
+
+    const slide = slides[index];
+    const accessCheck = isSlideInSequence(slide, stateManager, assessmentConfigs)
+        ? validateSlideAccess(slide, stateManager, assessmentConfigs)
+        : { allowed: false, message: slide.navigation?.sequence?.message || 'This content is not available right now.' };
+    return { index, slide, accessCheck };
+}
+
+/**
+ * Whether the Previous button has somewhere to go from a slide.
+ * @private
+ * @param {number} currentIndex - Index of the current slide.
+ * @returns {boolean}
+ */
+function _hasPreviousButtonTarget(currentIndex) {
+    return Boolean(slides[currentIndex]?.navigation?.controls?.previousTarget) ||
+        _getPreviousIncludedSlideInfo(currentIndex).slide !== null;
+}
+
+/**
+ * Nothing else re-evaluates gating while a learner simply stays on a slide, so
+ * schedule a sync for when the current slide's time next satisfies a
+ * timeOnSlide condition.
+ * @private
+ */
+function _scheduleTimeGateSync() {
+    clearTimeout(timeGateTimer);
+    timeGateTimer = null;
+
+    const currentSlideId = slides[NavigationState.getCurrentSlideIndex()]?.id;
+    const remaining = slides
+        .flatMap(slide => [
+            ...(slide.navigation?.gating?.conditions || []),
+            ...(slide.navigation?.sequence?.includeWhen || []),
+            ...(slide.navigation?.sequence?.skipUntil || [])
+        ])
+        .filter(condition => condition?.type === 'timeOnSlide' && condition.slideId === currentSlideId)
+        .map(condition => condition.minSeconds * 1000 - getTimeOnSlideMs(currentSlideId, stateManager))
+        .filter(ms => ms > 0);
+    if (remaining.length === 0) return;
+
+    timeGateTimer = setTimeout(() => {
+        sync();
+        _scheduleTimeGateSync();
+    }, Math.min(...remaining) + 50);
+}
 
 /**
  * Handles click events on the navigation menu, delegating to `navigateToSlide`.
@@ -709,7 +785,7 @@ async function _performNavigation(slideId, context = {}, updateBookmark = true) 
 
     // Check engagement completion after slide has been initialized
     const canNavigateFrom = validateNavigationFrom(newSlide, assessmentConfigs);
-    const nextInfo = _getNextIncludedSlideInfo(slideIndex);
+    const nextInfo = _getNextButtonTargetInfo(slideIndex);
     const isNextAccessible = nextInfo.accessCheck;
 
     // Check engagement requirements (with dev mode bypass)
@@ -728,7 +804,7 @@ async function _performNavigation(slideId, context = {}, updateBookmark = true) 
         : (canNavigateFrom.message || isNextAccessible.message);
 
     NavigationUI.updateNavButtonState({
-        isFirstSlide: slideIndex === 0,
+        isFirstSlide: !_hasPreviousButtonTarget(slideIndex),
         isLastSlide: nextInfo.slide === null,
         nextBlocked,
         nextBlockedMessage,
@@ -782,6 +858,9 @@ async function _performNavigation(slideId, context = {}, updateBookmark = true) 
     // Announce that navigation has completed.
     // Include fromSlideId so xapi-statement-service can send 'experienced' statements
     eventBus.emit('navigation:changed', { fromSlideId: previousSlideId, toSlideId: newSlide.id, slideTitle: newSlide.title || null });
+
+    // The slide timer starts on navigation:changed, so measure from here
+    _scheduleTimeGateSync();
 
     // Announce that a navigation change may trigger a completion check.
     eventBus.emit('navigation:completeCheck');
@@ -983,8 +1062,9 @@ export function checkAllSlidesAccessibility() {
                     const hasRequiredEngagement = slideEngagement && slideEngagement.required === true;
 
                     if (hasRequiredEngagement) {
-                        // If visited, check if engagement is complete
-                        if (visitedSlides.includes(previousSlide.id)) {
+                        // If visited (or open now - slides are marked visited on leave),
+                        // check if engagement is complete
+                        if (visitedSlides.includes(previousSlide.id) || i === currentIndex) {
                             const evaluation = engagementManager.evaluateRequirements(previousSlide.id);
                             if (!evaluation.complete) {
                                 hasIncompleteEngagement = true;
@@ -1036,7 +1116,7 @@ export function sync() {
         if (accessCheck.allowed) {
             NavigationUI.markAsUnlocked(slideId);
         } else {
-            NavigationUI.markAsLocked(slideId);
+            NavigationUI.markAsLocked(slideId, accessCheck.message);
         }
     }
 
@@ -1078,7 +1158,7 @@ export function sync() {
 
     // Check both if we can leave the current slide and if the next slide is accessible
     const canNavigateFrom = validateNavigationFrom(currentSlide, assessmentConfigs);
-    const nextInfo = _getNextIncludedSlideInfo(currentIndex);
+    const nextInfo = _getNextButtonTargetInfo(currentIndex);
     const isNextAccessible = nextInfo.accessCheck;
 
     // Check engagement requirements (with dev mode bypass)
@@ -1091,7 +1171,7 @@ export function sync() {
         engagementProgress = engagementEvaluation.progress;
     }
 
-    const isFirstSlide = currentIndex === 0;
+    const isFirstSlide = !_hasPreviousButtonTarget(currentIndex);
     const isLastSlide = nextInfo.slide === null;
     const nextBlocked = !engagementComplete || !canNavigateFrom.allowed || !isNextAccessible.allowed;
     const nextBlockedMessage = !engagementComplete

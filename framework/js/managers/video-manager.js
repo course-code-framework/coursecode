@@ -176,14 +176,14 @@ class VideoManager {
         if (!localState || this.activeVideo === video) return;
 
         const previousVideo = this.activeVideo;
-        if (previousVideo) {
+        if (previousVideo?._videoManagerState?.duration > 0) {
             if (Number.isFinite(previousVideo.currentTime)) {
                 this.state.position = previousVideo.currentTime;
             }
             this._savePosition();
-            if (!previousVideo.paused) {
-                previousVideo.pause();
-            }
+        }
+        if (previousVideo && !previousVideo.paused) {
+            previousVideo.pause();
         }
 
         this._stopPositionUpdates();
@@ -248,6 +248,7 @@ class VideoManager {
                 contextId,
                 contextType: localState.contextType
             });
+            this._emitProgress(contextId, localState);
         };
 
         listeners.play = () => {
@@ -291,6 +292,7 @@ class VideoManager {
             // Mark as completed if enough was watched
             this._checkAndMarkCompleted();
 
+            this._emitProgress(contextId, localState);
             eventBus.emit('video:ended', { contextId });
         };
 
@@ -310,7 +312,10 @@ class VideoManager {
 
         // A finished seek restarts continuity tracking from the new position
         listeners.seeked = () => {
+            localState.position = video.currentTime;
             this._resetPlaybackTracking(localState, video.currentTime);
+            // Periodic updates only run during playback
+            this._emitProgress(contextId, localState);
         };
 
         listeners.volumechange = () => {
@@ -323,7 +328,7 @@ class VideoManager {
 
         listeners.error = () => {
             const error = video.error;
-            const errorMessage = error ? `${error.code}: ${error.message}` : 'Unknown error';
+            const errorMessage = error ? `${error.code}: ${error.message}` : 'The file could not be loaded, or the browser does not support its format';
 
             if (this.activeVideo === video) {
                 this.state.isPlaying = false;
@@ -337,6 +342,10 @@ class VideoManager {
         for (const [event, handler] of Object.entries(listeners)) {
             video.addEventListener(event, handler);
         }
+
+        // A missing or unsupported file is reported on the <source>, not the video
+        const sources = video.querySelectorAll?.('source') || [];
+        sources[sources.length - 1]?.addEventListener('error', listeners.error, { once: true });
 
         // Apply persisted mute state
         video.muted = this.state.isMuted;
@@ -352,8 +361,9 @@ class VideoManager {
         const localState = video._videoManagerState;
         const wasActive = this.activeVideo === video;
 
-        // Save position before detaching
-        if (wasActive) {
+        // Save position before detaching. Until metadata loads the saved position
+        // hasn't been restored, and saving would overwrite it with 0.
+        if (wasActive && localState.duration > 0) {
             this.state.position = Number.isFinite(video.currentTime)
                 ? video.currentTime
                 : this.state.position;
@@ -456,6 +466,19 @@ class VideoManager {
     }
 
     /**
+     * Emits a video's current position for the UI.
+     * @private
+     */
+    _emitProgress(contextId, { position, duration }) {
+        eventBus.emit('video:progress', {
+            contextId,
+            position,
+            duration,
+            percentage: duration > 0 ? (position / duration) * 100 : 0
+        });
+    }
+
+    /**
      * Starts periodic position updates for UI.
      * @private
      * @param {HTMLVideoElement} video - The video element
@@ -475,6 +498,7 @@ class VideoManager {
             }
 
             eventBus.emit('video:progress', {
+                contextId: this.state.contextId,
                 position: this.state.position,
                 duration: duration,
                 percentage: this.getProgressPercentage()

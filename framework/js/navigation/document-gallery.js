@@ -17,6 +17,7 @@ import { iconManager } from '../utilities/icons.js';
 import { logger } from '../utilities/logger.js';
 import { open as openLightbox } from '../components/ui-components/lightbox.js';
 import { resolvePortableAssetUrl } from '../utilities/portable-assets.js';
+import { escapeHTML } from '../utilities/utilities.js';
 
 /** @type {HTMLElement|null} */
 let galleryContainer = null;
@@ -93,7 +94,7 @@ async function _fetchManifest() {
  * @param {object[]} items - Array of document items from manifest
  */
 function _render(items) {
-    const label = galleryConfig.label || 'Resources';
+    const label = escapeHTML(String(galleryConfig.label || 'Resources'));
     const iconName = galleryConfig.icon || 'file-text';
 
     const headerIcon = iconManager.getIcon(iconName, { size: 'sm' });
@@ -128,26 +129,30 @@ function _render(items) {
  */
 function _renderItem(item) {
     const thumbHtml = _renderThumbnail(item);
-    const displayLabel = item.label || _formatFilename(item.src);
+    const src = escapeHTML(item.src);
+    const displayLabel = escapeHTML(String(item.label || _formatFilename(item.src)));
     const downloadHtml = galleryConfig.allowDownloads
-        ? `<a class="sidebar-gallery-download" href="${item.src}" download title="Download" aria-label="Download ${displayLabel}">${iconManager.getIcon('download', { size: 'xs' })}</a>`
+        ? `<a class="sidebar-gallery-download" href="${src}" download title="Download" aria-label="Download ${displayLabel}">${iconManager.getIcon('download', { size: 'xs' })}</a>`
         : '';
 
-    // Use a button for accessibility — lightbox opens on click
+    // Use a button for accessibility — lightbox opens on click. The download
+    // link sits beside it: a link nested in a button can't be activated reliably.
     return `
-        <button class="sidebar-gallery-item" 
-                data-action="gallery-open"
-                data-gallery-src="${item.src}"
-                data-gallery-type="${item.type}"
-                data-testid="gallery-item-${_slugify(item.src)}"
-                title="${displayLabel}"
-                type="button">
-            <div class="sidebar-gallery-thumb">
-                ${thumbHtml}
-                ${downloadHtml}
-            </div>
-            <span class="sidebar-gallery-label">${displayLabel}</span>
-        </button>
+        <div class="sidebar-gallery-entry">
+            <button class="sidebar-gallery-item" 
+                    data-action="gallery-open"
+                    data-gallery-src="${src}"
+                    data-gallery-type="${item.type}"
+                    data-testid="gallery-item-${_slugify(item.src)}"
+                    title="${displayLabel}"
+                    type="button">
+                <div class="sidebar-gallery-thumb">
+                    ${thumbHtml}
+                </div>
+                <span class="sidebar-gallery-label">${displayLabel}</span>
+            </button>
+            ${downloadHtml}
+        </div>
     `;
 }
 
@@ -159,11 +164,11 @@ function _renderItem(item) {
 function _renderThumbnail(item) {
     switch (item.type) {
         case 'image':
-            return `<img class="sidebar-gallery-thumb-img" src="${item.src}" alt="${item.label || ''}" loading="lazy">`;
+            return `<img class="sidebar-gallery-thumb-img" src="${escapeHTML(item.src)}" alt="${escapeHTML(String(item.label || ''))}" loading="lazy">`;
 
         case 'pdf':
             if (item.thumbnail) {
-                return `<img class="sidebar-gallery-thumb-img" src="${item.thumbnail}" alt="${item.label || 'PDF document'}" loading="lazy">`;
+                return `<img class="sidebar-gallery-thumb-img" src="${escapeHTML(item.thumbnail)}" alt="${escapeHTML(String(item.label || 'PDF document'))}" loading="lazy">`;
             }
             return `
                 <div class="sidebar-gallery-thumb-pdf">
@@ -177,7 +182,7 @@ function _renderThumbnail(item) {
         case 'markdown':
             // Markdown thumbnails are rendered async after init
             return `
-                <div class="sidebar-gallery-thumb-md" data-md-src="${item.src}">
+                <div class="sidebar-gallery-thumb-md" data-md-src="${escapeHTML(item.src)}">
                     <div class="sidebar-gallery-thumb-md-content">
                         <p style="opacity: 0.5; font-style: italic;">Loading...</p>
                     </div>
@@ -243,7 +248,8 @@ function _resetGallery() {
 
 /**
  * Set up listener for sidebar close to reset gallery state.
- * Uses transitionend on the sidebar to detect when it finishes collapsing.
+ * Uses transitionend on the sidebar to detect when it finishes collapsing,
+ * or the class change itself when motion is reduced and nothing transitions.
  */
 function _setupSidebarResetListener() {
     const sidebar = document.getElementById('sidebar');
@@ -258,6 +264,14 @@ function _setupSidebarResetListener() {
             _resetGallery();
         }
     });
+
+    new MutationObserver(() => {
+        const isAnimated = (getComputedStyle(sidebar).transitionDuration || '')
+            .split(',').some(duration => parseFloat(duration) > 0);
+        if (!isAnimated && sidebar.classList.contains('collapsed')) {
+            _resetGallery();
+        }
+    }).observe(sidebar, { attributes: true, attributeFilter: ['class'] });
 
     // Also handle click-based open/close for gallery items
     galleryContainer.addEventListener('click', (event) => {
@@ -320,7 +334,7 @@ async function _loadMarkdownThumbnails() {
  * @returns {string} HTML string
  */
 function _simpleMarkdownToHtml(md) {
-    return md
+    return escapeHTML(md)
         .split('\n')
         .map(line => {
             const trimmed = line.trim();

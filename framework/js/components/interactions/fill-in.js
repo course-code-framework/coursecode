@@ -6,7 +6,7 @@ import {
     parseResponse,
     registerCoreInteraction
 } from './interaction-base.js';
-import { escapeHTML } from '../../utilities/utilities.js';
+import { escapeHTML, toAttributeText } from '../../utilities/utilities.js';
 
 /**
  * Normalizes text for comparison: trims and collapses whitespace
@@ -71,7 +71,8 @@ function matchesAnswer(response, correct, caseSensitive, typoTolerance = 0) {
         }
 
         // If typo tolerance is set, check Levenshtein distance
-        if (typoTolerance > 0) {
+        // (a blank left empty is never a typo, however short the answer)
+        if (typoTolerance > 0 && compareResponse !== '') {
             const distance = levenshteinDistance(compareResponse, compareAnswer);
             return distance <= typoTolerance;
         }
@@ -104,7 +105,7 @@ export const metadata = {
         let html = '<ul class="list-disc pl-4 m-0">';
         if (question.blanks && typeof question.blanks === 'object') {
             Object.entries(question.blanks).forEach(([key, blank]) => {
-                html += `<li class="correct-item"><strong>${key}:</strong> ${blank.correct}</li>`;
+                html += `<li class="correct-item"><strong>${key}:</strong> ${[].concat(blank.correct).join(' or ')}</li>`;
             });
         }
         html += '</ul>';
@@ -114,7 +115,9 @@ export const metadata = {
         let html = '<ul class="list-disc pl-4 m-0">';
         const responseObj = parseResponse(response, 'object') || {};
         // Learner-typed text: escape before it reaches the results innerHTML
-        Object.entries(responseObj).forEach(([key, value]) => {
+        const prefix = `${question.id}_`;
+        Object.entries(responseObj).forEach(([name, value]) => {
+            const key = name.startsWith(prefix) ? name.slice(prefix.length) : name;
             html += `<li class="response-item"><strong>${escapeHTML(String(key))}:</strong> ${escapeHTML(String(value ?? ''))}</li>`;
         });
         html += '</ul>';
@@ -271,8 +274,8 @@ export function createFillInQuestion(config) {
                         class="fill-in-inline-input"
                         id="${id}_${blankId}"
                         name="${inputName}"
-                        placeholder="${placeholder}"
-                        value="${initialValue}"
+                        placeholder="${toAttributeText(placeholder)}"
+                        value="${escapeHTML(String(initialValue))}"
                         data-blank-id="${blankId}"
                         data-case-sensitive="${caseSensitive}"
                         data-testid="${id}-blank-${index}"
@@ -280,7 +283,7 @@ export function createFillInQuestion(config) {
                         aria-label="${blankId}"
                     />`;
 
-                    templateHtml = templateHtml.replace(`{{${blankId}}}`, inputHtml);
+                    templateHtml = templateHtml.replace(`{{${blankId}}}`, () => inputHtml);
                 });
 
                 html = `
@@ -313,8 +316,8 @@ export function createFillInQuestion(config) {
                                 class="fill-in-stacked-input"
                                 id="${id}_${blankId}"
                                 name="${inputName}"
-                                placeholder="${placeholder}"
-                                value="${initialValue}"
+                                placeholder="${toAttributeText(placeholder)}"
+                                value="${escapeHTML(String(initialValue))}"
                                 data-blank-id="${blankId}"
                                 data-case-sensitive="${caseSensitive}"
                                 data-testid="${id}-blank-${index}"
@@ -353,7 +356,9 @@ export function createFillInQuestion(config) {
                 container.addEventListener('click', createInteractionEventHandler(questionObj, {
                     ...config,
                     scormType: 'fill-in',
-                    correctPattern
+                    correctPattern,
+                    // Inline questions have no prompt; describe them by their sentence
+                    prompt: prompt || template.replace(/\{\{\w+\}\}/g, '___')
                 }, {
                     'show-hint': () => questionObj.showHint()
                 }));

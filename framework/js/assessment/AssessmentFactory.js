@@ -12,7 +12,7 @@ import stateManager from '../state/index.js';
 import { createAssessmentState } from './AssessmentState.js';
 import { createAssessmentUI } from './AssessmentUI.js';
 import { createAssessmentActions } from './AssessmentActions.js';
-import { buildResultsActionButton } from './assessment-results.js';
+import { buildResultsActionButton, getRemedialSlideIds, resolvePassingScore } from './assessment-results.js';
 import { shuffleArray } from '../utilities/utilities.js';
 import * as AppUI from '../app/AppUI.js';
 import { getVisitedSlides } from '../navigation/NavigationState.js';
@@ -188,6 +188,15 @@ function _createQuestionInstance(questionConfig, index, assessmentState, assessm
  * @throws {Error} If critical configuration properties are missing
  */
 export function createAssessmentInstance(config) {
+    // Only id and questions are required. Fill in the documented defaults so a
+    // minimal config doesn't fail once the learner reaches a later screen.
+    config = {
+        ...config,
+        settings: { allowReview: true, showProgress: true, ...config.settings },
+        review: config.review || {},
+        resultsDisplay: config.resultsDisplay || {}
+    };
+
     // Config validation done by runtime-linter in dev mode
     // Runtime: only validate that required properties exist (quick check)
     if (!config.id) {
@@ -436,9 +445,12 @@ export function createAssessmentInstance(config) {
         // the old results. An attempt already in progress is left alone.
         // We don't increment attempts here; submit does that.
         const fromSlide = context.fromSlide;
-        const remedialSlideIds = config.settings?.remedialSlideIds || [];
-        const isReturningFromRemedial = fromSlide && remedialSlideIds.includes(fromSlide);
-        if (isReturningFromRemedial && summary?.lastResults && !summary.lastResults.passed && !assessmentState.hasActiveAttempt()) {
+        const isReturningFromRemedial = fromSlide && getRemedialSlideIds(config.settings).includes(fromSlide);
+        // Reviewing content doesn't lift an attempt limit
+        const { allowRetake, attemptsBeforeRestart } = config.settings;
+        const canRetake = allowRetake !== false &&
+            !(attemptsBeforeRestart && (summary.attempts || 0) >= attemptsBeforeRestart);
+        if (isReturningFromRemedial && canRetake && summary?.lastResults && !summary.lastResults.passed && !assessmentState.hasActiveAttempt()) {
             const reselect = config.settings?.randomizeOnRetake !== false &&
                 Boolean(config.questionBanks || config.settings?.randomizeQuestions);
             const previousSelection = assessmentState.getSelectedQuestions();
@@ -488,7 +500,16 @@ export function createAssessmentInstance(config) {
 
         // Initialize UI and Actions with immutable references
         // If questions need to change (retake with randomization), slide creates new assessment instance
-        const assessmentUIWithQuestions = createAssessmentUI(finalConfig, assessmentState, questionInstances);
+        // The UI shows the pass mark that will actually be applied: an LMS mastery
+        // score (cmi5) overrides the authored one.
+        const uiConfig = {
+            ...finalConfig,
+            settings: {
+                ...finalConfig.settings,
+                passingScore: resolvePassingScore(finalConfig.settings, stateManager.getLaunchData())
+            }
+        };
+        const assessmentUIWithQuestions = createAssessmentUI(uiConfig, assessmentState, questionInstances);
         viewManager = assessmentUIWithQuestions.initialize(targetContainer);
         assessmentActions = createAssessmentActions(
             assessmentState,

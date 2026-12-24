@@ -90,7 +90,7 @@ export class ChannelRelay {
 
     async fetch(request) {
         if (request.method === 'GET') {
-            return this.handleSSE();
+            return this.handleSSE(request);
         }
 
         if (request.method === 'POST') {
@@ -106,7 +106,7 @@ export class ChannelRelay {
     /**
      * SSE connection — client listens for messages
      */
-    handleSSE() {
+    handleSSE(request) {
         const { readable, writable } = new TransformStream();
         const writer = writable.getWriter();
         const encoder = new TextEncoder();
@@ -124,7 +124,7 @@ export class ChannelRelay {
         }, 30000);
 
         // Clean up when client disconnects
-        request?.signal?.addEventListener?.('abort', () => {
+        request.signal?.addEventListener('abort', () => {
             clearInterval(keepalive);
             this.clients.delete(client);
             writer.close().catch(() => {});
@@ -149,19 +149,12 @@ export class ChannelRelay {
 
         // Fan out to all connected clients
         const message = `data: ${data}\n\n`;
-        const dead = [];
 
+        // Don't await the writes: a client that stopped reading would hold up
+        // delivery to everyone else. Disconnected clients are removed on failure.
         for (const client of this.clients) {
-            try {
-                await client.writer.write(client.encoder.encode(message));
-            } catch {
-                dead.push(client);
-            }
-        }
-
-        // Clean up disconnected clients
-        for (const client of dead) {
-            this.clients.delete(client);
+            client.writer.write(client.encoder.encode(message))
+                .catch(() => this.clients.delete(client));
         }
 
         return new Response(JSON.stringify({ success: true, listeners: this.clients.size }), {

@@ -111,8 +111,6 @@ export function init(root, options = {}) {
         if (simpleItems.length > 0) {
             simpleItems.forEach((item, index) => {
                 const title = item.getAttribute('data-title');
-                // Preserve existing content
-                const content = item.innerHTML;
                 // Generate a unique ID suffix for this panel
                 const uniqueSuffix = `item-${index + 1}`;
                 
@@ -126,9 +124,12 @@ export function init(root, options = {}) {
                         <span class="accordion-icon"></span>
                     </button>
                     <div id="${id}-panel-${uniqueSuffix}" class="accordion-content" hidden>
-                        <div class="accordion-body">${content}</div>
+                        <div class="accordion-body"></div>
                     </div>
                 `;
+                // Move the content rather than copying its HTML: interactions and
+                // components in it keep their event listeners
+                wrapper.querySelector('.accordion-body').append(...item.childNodes);
                 
                 accordionElement.replaceChild(wrapper, item);
             });
@@ -215,10 +216,20 @@ export function init(root, options = {}) {
         }
     }
 
-    // Register with engagement tracking
+    // Register with engagement tracking. The slide has one panel total, so every
+    // accordion registers the panels of all of them. Panel IDs are only unique
+    // within an accordion (e.g. generated "item-1").
     const currentSlideId = NavigationState.getCurrentSlideId();
+    const otherAccordions = Array.from(document.querySelectorAll('[data-component="accordion"][id]'))
+        .filter(element => element !== accordionElement);
+    const getTrackingId = (accordionId, panelId) =>
+        otherAccordions.length > 0 ? `${accordionId}-panel-${panelId}` : panelId;
     if (currentSlideId) {
-        const panelIds = items.map(item => item.id);
+        const panelIds = [
+            ...items.map(item => getTrackingId(id, item.id)),
+            ...otherAccordions.flatMap(element =>
+                getPanelIds(element).map(panelId => getTrackingId(element.id, panelId)))
+        ];
         engagementManager.registerAccordion(currentSlideId, panelIds);
         
         // Track initially open panels for engagement progress.
@@ -226,7 +237,7 @@ export function init(root, options = {}) {
         // This tracks panels that are open when the accordion initializes.
         if (openPanels.size > 0) {
             openPanels.forEach(panelId => {
-                engagementManager.trackAccordionPanel(currentSlideId, panelId);
+                engagementManager.trackAccordionPanel(currentSlideId, getTrackingId(id, panelId));
             });
             logger.debug(`[Accordion] Tracked ${openPanels.size} initially open panels for engagement: ${Array.from(openPanels).join(', ')}`);
         }
@@ -305,7 +316,7 @@ export function init(root, options = {}) {
 
     function notifyToggle(panelId, isOpen) {
         if (currentSlideId && isOpen) {
-            engagementManager.trackAccordionPanel(currentSlideId, panelId);
+            engagementManager.trackAccordionPanel(currentSlideId, getTrackingId(id, panelId));
         }
 
         if (onToggle) {
@@ -439,4 +450,19 @@ export function init(root, options = {}) {
             accordionElement.removeEventListener('keydown', keydownHandler);
         }
     };
+}
+
+/**
+ * Lists an accordion's panel IDs, whether or not it has been initialized yet.
+ * @param {HTMLElement} accordionElement
+ * @returns {string[]}
+ */
+function getPanelIds(accordionElement) {
+    const items = Array.from(accordionElement.querySelectorAll('.accordion-item'));
+    if (items.length > 0) {
+        return items.map(item => item.dataset.panelId || item.querySelector('.accordion-button')?.dataset.panel).filter(Boolean);
+    }
+    return Array.from(accordionElement.children)
+        .filter(el => el.hasAttribute('data-title'))
+        .map((_, index) => `item-${index + 1}`);
 }

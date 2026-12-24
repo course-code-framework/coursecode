@@ -86,6 +86,22 @@ export function escapeHTML(text) {
 }
 
 /**
+ * Converts author-supplied content, which may contain markup and entities, to
+ * plain text that is safe inside a double-quoted HTML attribute such as
+ * aria-label. Entities the author already wrote (e.g. &amp;) are kept as is.
+ * @param {*} html - Author content
+ * @returns {string} Attribute-safe text
+ */
+export function toAttributeText(html) {
+    return String(html ?? '')
+        .replace(/<\/?[a-z][^>]*>/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;');
+}
+
+/**
  * Check if an element is fully visible in the viewport.
  * @param {HTMLElement} element - Element to check
  * @returns {boolean} True if element is fully visible within viewport
@@ -141,6 +157,21 @@ export function getFocusableElements(container) {
 }
 
 /**
+ * Whether an event came from a control nested inside a clickable component, such
+ * as a link in an expanded timeline event. The control should do its own job
+ * instead of toggling the component around it.
+ * @param {Event} event
+ * @param {Element} component - The clickable component element
+ * @returns {boolean}
+ */
+export function isFromNestedControl(event, component) {
+    const control = event.target.closest?.(
+        'a[href], button, input, select, textarea, label, summary, audio, video, [contenteditable="true"]'
+    );
+    return Boolean(control) && control !== component && component.contains(control);
+}
+
+/**
  * Trap focus within a container (for modals, dialogs).
  * Returns a cleanup function that must be called to remove the trap.
  * @param {HTMLElement} container - Container to trap focus in
@@ -151,18 +182,21 @@ export function trapFocus(container) {
         throw new Error('trapFocus: container must be a valid HTMLElement');
     }
 
-    const focusableElements = getFocusableElements(container);
-    if (focusableElements.length === 0) {
-        return () => { };
-    }
-
-    const firstElement = focusableElements[0];
-    const lastElement = focusableElements[focusableElements.length - 1];
+    // Skip elements that aren't displayed (e.g. a hidden close button): focus()
+    // does nothing on them, which would let Tab leave the container. Looked up on
+    // each Tab because the content can change while the container is open.
+    const getStops = () => getFocusableElements(container)
+        .filter(el => typeof el.checkVisibility !== 'function' || el.checkVisibility());
 
     const handleTabKey = (e) => {
         if (e.key !== 'Tab') {
             return;
         }
+
+        const stops = getStops();
+        if (stops.length === 0) return;
+        const firstElement = stops[0];
+        const lastElement = stops[stops.length - 1];
 
         if (e.shiftKey) {
             if (document.activeElement === firstElement) {
@@ -178,7 +212,7 @@ export function trapFocus(container) {
     };
 
     container.addEventListener('keydown', handleTabKey);
-    firstElement.focus();
+    getStops()[0]?.focus();
 
     return () => {
         container.removeEventListener('keydown', handleTabKey);

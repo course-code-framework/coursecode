@@ -69,6 +69,8 @@ export const metadata = {
     emitsEvents: []
 };
 
+import { eventBus } from '../../core/event-bus.js';
+
 let tooltipElement = null;
 let arrowElement = null;
 let showTimeout = null;
@@ -132,6 +134,25 @@ function processTooltipText(text) {
 }
 
 /**
+ * Adds or removes the tooltip from an element's descriptions, keeping the
+ * ones the author wrote.
+ * @param {HTMLElement} element
+ * @param {boolean} described
+ */
+function setDescribedByTooltip(element, described) {
+    const ids = (element.getAttribute('aria-describedby') || '')
+        .split(/\s+/)
+        .filter(id => id && id !== 'shared-tooltip');
+    if (described) ids.push('shared-tooltip');
+
+    if (ids.length > 0) {
+        element.setAttribute('aria-describedby', ids.join(' '));
+    } else {
+        element.removeAttribute('aria-describedby');
+    }
+}
+
+/**
  * Shows and positions the tooltip.
  * @param {HTMLElement} targetElement - The element the tooltip is for.
  */
@@ -145,8 +166,12 @@ function showTooltip(targetElement) {
     }
 
     const text = targetElement.getAttribute('data-tooltip');
-    if (!text) return;
+    // The target may have been removed during the show delay
+    if (!text || !targetElement.isConnected) return;
 
+    if (currentTarget && currentTarget !== targetElement) {
+        setDescribedByTooltip(currentTarget, false);
+    }
     currentTarget = targetElement;
 
     // Apply theme
@@ -175,7 +200,7 @@ function showTooltip(targetElement) {
     tooltipElement.classList.add('active');
 
     // Link tooltip to target for accessibility
-    targetElement.setAttribute('aria-describedby', 'shared-tooltip');
+    setDescribedByTooltip(targetElement, true);
 
     positionTooltip(targetElement);
 }
@@ -239,7 +264,7 @@ function hideTooltip(immediate = false) {
         
         // Clean up aria reference
         if (currentTarget) {
-            currentTarget.removeAttribute('aria-describedby');
+            setDescribedByTooltip(currentTarget, false);
             currentTarget = null;
         }
     };
@@ -365,6 +390,9 @@ function observePopupVisibility() {
  */
 function handleHide(event) {
     const target = findTooltipTarget(event.target);
+
+    // Moving between parts of the same element (e.g. a button and its icon)
+    if (target && event.relatedTarget && target.contains(event.relatedTarget)) return;
     
     // Always cancel pending show when leaving any tooltip target
     // This prevents tooltip appearing after mouse has already left
@@ -430,6 +458,11 @@ function initDelegatedListeners() {
     window.addEventListener('scroll', handleScroll, { passive: true, capture: true });
     window.addEventListener('resize', handleResize, { passive: true });
     document.addEventListener('keydown', handleKeyDown);
+    
+    // A target removed with its slide never fires mouseleave or blur
+    eventBus.on('view:change', () => {
+        if (currentTarget && !currentTarget.isConnected) hideTooltip(true);
+    });
     
     // Watch for popup menus becoming visible to suppress immediate tooltips
     observePopupVisibility();

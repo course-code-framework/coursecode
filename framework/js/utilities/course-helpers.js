@@ -134,6 +134,39 @@ function normalizeNavigation(nodeNavigation, nodeType, assessmentId) {
     return navigation;
 }
 
+/**
+ * Moves slides with `navigation.sequence.insert` next to the slide they name, so
+ * Next and Previous follow the configured order. The menu keeps its own order.
+ */
+export function applySequenceInserts(slides, indexById, menuTree) {
+    const inserted = slides.filter(slide => slide.navigation.sequence?.insert);
+    if (!inserted.length) return;
+
+    const lastAfter = new Map(); // Keeps several inserts after one slide in declared order
+    for (const slide of inserted) {
+        const { slideId, position } = slide.navigation.sequence.insert;
+        if (slideId === slide.id || !Object.prototype.hasOwnProperty.call(indexById, slideId)) {
+            logger.warn(`[CourseHelpers] Slide '${slide.id}' has sequence.insert for unknown slide '${slideId}'; keeping its place in the structure.`);
+            continue;
+        }
+        slides.splice(slides.indexOf(slide), 1);
+        const anchorId = position === 'after' ? (lastAfter.get(slideId) ?? slideId) : slideId;
+        const anchor = slides.findIndex(candidate => candidate.id === anchorId);
+        slides.splice(position === 'after' ? anchor + 1 : anchor, 0, slide);
+        if (position === 'after') lastAfter.set(slideId, slide.id);
+    }
+
+    slides.forEach((slide, index) => {
+        slide.index = index;
+        indexById[slide.id] = index;
+    });
+    const updateMenu = items => items.forEach(item => {
+        if (item.type === 'section') updateMenu(item.children);
+        else item.slideIndex = indexById[item.id];
+    });
+    updateMenu(menuTree);
+}
+
 function getStructure() {
     if (!courseConfig) {
         throw new Error('CourseHelpers: courseConfig not initialized. Call init() first.');
@@ -273,6 +306,7 @@ async function computeDerived() {
     }
 
     await walk(getStructure(), 0, menuTree);
+    applySequenceInserts(slides, indexById, menuTree);
 
     derivedDataCache = { slides, indexById, menuTree, assessmentConfigs };
     return derivedDataCache;

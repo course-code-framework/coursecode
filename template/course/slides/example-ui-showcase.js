@@ -1521,7 +1521,7 @@ export const slide = {
                       <li>Set <code>data-audio-src</code> to your audio file path</li>
                       <li>Set <code>data-audio-id</code> for unique identification (required for gating)</li>
                       <li>Add <code>data-audio-compact="true"</code> for minimal controls</li>
-                      <li>Add <code>data-audio-required="true"</code> to enable completion tracking</li>
+                      <li>Require it with <code>{ type: 'audioComplete', audioId: '...' }</code> in the slide's engagement settings</li>
                       <li>Multiple players can exist on one slide (if no slide-level audio)</li>
                     </ul>
                   </div>
@@ -1616,7 +1616,7 @@ export const slide = {
                       <li>Set <code>data-video-src</code> to your video file path</li>
                       <li>Set <code>data-video-id</code> for unique identification</li>
                       <li>Add <code>data-video-poster</code> for a poster image</li>
-                      <li>Add <code>data-video-required="true"</code> for completion tracking</li>
+                      <li>Require it with <code>{ type: 'videoComplete', videoId: '...' }</code> in the slide's engagement settings</li>
                       <li>Add <code>data-video-captions</code> for subtitles (.vtt file)</li>
                     </ul>
                   </div>
@@ -1701,7 +1701,7 @@ export const slide = {
                 <h3 class="text-lg font-bold border-bottom pb-2 mb-4">Engagement Gating</h3>
                 <div class="callout callout--warning">
                   <p class="mb-2"><strong>Video Completion Requirements</strong></p>
-                  <p class="text-sm mb-3">Videos can gate navigation. Add <code>data-video-required="true"</code> to the player, then configure requirements in course-config.js:</p>
+                  <p class="text-sm mb-3">A video can be required before the learner moves on. Set this in course-config.js:</p>
                   <pre class="bg-gray-100 p-3 rounded text-xs overflow-x-auto"><code>engagement: {
   required: true,
   requirements: [

@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { launchBrowser, loadCourse, PORT } from './helpers/setup.js';
+import { launchBrowser, loadCourse, PORT, COURSE_URL } from './helpers/setup.js';
 import { goToSlide, getCurrentSlide, automation, waitForReady } from './helpers/automation.js';
 import {
     lmsState, lmsScore, lmsCompletion, lmsObjectives,
@@ -145,7 +145,7 @@ describe('LMS API', () => {
 
     // Re-load the course to get state syncing again after reset
     it('should re-sync after page reload', async () => {
-        await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 15000 });
+        await page.goto(COURSE_URL, { waitUntil: 'domcontentloaded', timeout: 15000 });
         frame = await waitForReady(page);
         await new Promise(r => setTimeout(r, 500));
 

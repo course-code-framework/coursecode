@@ -93,12 +93,18 @@ export function init(container) {
             const dots = Array.from(dotsContainer.children);
             dots.forEach((dot, index) => {
                 dot.classList.toggle('active', index === currentIndex);
+                if (index === currentIndex) {
+                    dot.setAttribute('aria-current', 'true');
+                } else {
+                    dot.removeAttribute('aria-current');
+                }
             });
         }
         
-        // Update slide visibility for screen readers
+        // Hide off-screen slides from screen readers and the Tab order
         slides.forEach((slide, index) => {
             slide.setAttribute('aria-hidden', index !== currentIndex);
+            slide.toggleAttribute('inert', index !== currentIndex);
         });
     };
 
@@ -113,6 +119,7 @@ export function init(container) {
         dotsContainer.innerHTML = '';
         slides.forEach((_, index) => {
             const dot = document.createElement('button');
+            dot.type = 'button';
             dot.className = 'carousel-dot';
             dot.setAttribute('aria-label', `Go to slide ${index + 1}`);
             dot.addEventListener('click', () => goToSlide(index));

@@ -39,7 +39,6 @@ graph TD
         LOC["cmi.location"]
         EXIT["cmi.exit"]
         SESSTIME["cmi.session_time"]
-        COMMENTS["cmi.comments_from_learner.*"]
     end
 
     SD["suspend_data (JSON blob)"]
@@ -142,7 +141,9 @@ Engagement tracking for navigation gating. Managed by [engagement-manager.js](..
       lightboxesTotal: number,
       timelineEventsViewed: string[],
       timelineEventsTotal: number,
-      interactionsCompleted: { [interactionId: string]: { completed: boolean, correct: boolean } },
+      interactionsCompleted: { [interactionId: string]: { completed: boolean, correct: boolean } }, // Never goes back to false
+      interactionsTotal: number,    // Interactions on the slide, for allInteractionsComplete
+      activeTab: string | null,     // Last open tab, restored on revisit
       scrollDepth: number,          // 0-100
       audioComplete: boolean,       // Slide-level audio
       standaloneAudioComplete: string[],
@@ -165,7 +166,7 @@ Learner responses for standalone interactions (outside assessments). Managed by 
 {
   [interactionId: string]: {
     response: any,       // Format depends on interaction type
-    submitted: boolean   // Whether the learner has submitted (clicked Check)
+    submitted: boolean   // Whether this response was checked; editing it sets false, Reset removes the entry
   }
 }
 ```
@@ -335,13 +336,12 @@ These are written directly by `stateManager` semantic methods and are **not** pa
 | `cmi.score.scaled` | `stateManager.reportScore()` | `0` – `1` | raw / 100 |
 | `cmi.score.min` | `stateManager.reportScore()` | `0` | Always 0 |
 | `cmi.score.max` | `stateManager.reportScore()` | `100` | Always 100 |
-| `cmi.completion_status` | `stateManager.reportCompletion()` | `completed` / `incomplete` | |
+| `cmi.completion_status` | `stateManager.reportCompletion()` | `completed` / `incomplete` | SCORM 1.2 sets `incomplete` at launch, so an LMS can't default an unfinished course to complete |
 | `cmi.success_status` | `stateManager.reportSuccess()` | `passed` / `failed` / `unknown` | |
 | `cmi.progress_measure` | `stateManager.updateProgressMeasure()` | `0` – `1` | Fraction of slides visited |
 | `cmi.location` | `stateManager.setBookmark()` | Slide ID string | Authoritative bookmark |
 | `cmi.exit` | `stateManager.exitCourseWithSuspend()` | `suspend` / `normal` | Set on exit |
 | `cmi.session_time` | `stateManager.terminate()` | ISO 8601 duration | Calculated on terminate |
-| `cmi.comments_from_learner.*` | [comment-manager.js](../js/managers/comment-manager.js) | Comment text + timestamp | Append-only |
 
 ---
 

@@ -7,8 +7,13 @@ import {
     clearFeedback,
     validateContainer,
     escapeCssSelector,
-    registerCoreInteraction
+    registerCoreInteraction,
+    completeInteraction,
+    normalizeInitialResponse,
+    notifyResponseChange,
+    parseResponse
 } from './interaction-base.js';
+import { toAttributeText } from '../../utilities/utilities.js';
 
 // Metadata for matching interaction type
 export const metadata = {
@@ -156,7 +161,7 @@ export function createMatchingQuestion(config) {
         pairs,
         feedbackMode,
 
-        render: (container) => {
+        render: (container, initialResponse = null) => {
             validateContainer(container, id);
             _container = container;
 
@@ -197,7 +202,7 @@ export function createMatchingQuestion(config) {
                             class="matching-item" 
                             data-item-id="${pair.id}" 
                             data-testid="${id}-match-item-${pair.id}"
-                            aria-label="Match item: ${pair.text}">
+                            aria-label="Match item: ${toAttributeText(pair.text)}">
                         <span class="matching-item-text">${pair.text}</span>
                         ${feedbackMode === 'immediate' ? '<span class="matching-feedback-icon" aria-hidden="true"></span>' : ''}
                     </button>
@@ -218,7 +223,7 @@ export function createMatchingQuestion(config) {
                             class="matching-target" 
                             data-match-id="${option.id}" 
                             data-testid="${id}-match-target-${option.id}"
-                            aria-label="Match target: ${option.match}">
+                            aria-label="Match target: ${toAttributeText(option.match)}">
                         <span class="matching-target-text">${option.match}</span>
                         ${feedbackMode === 'deferred' ? '<span class="matching-connection-indicator" aria-hidden="true"></span>' : ''}
                     </button>
@@ -237,17 +242,29 @@ export function createMatchingQuestion(config) {
             container.innerHTML = html;
 
             // Setup interaction state and handlers
-            setupMatchingInteraction(container, questionObj, _pairsData, feedbackMode, _colors);
+            const recordConfig = {
+                ...config,
+                scormType: 'matching',
+                correctPattern: JSON.stringify(_pairsData.correctAnswers)
+            };
+
+            // Immediate mode has no Check Answer button: the last correct match
+            // completes the question.
+            const onAllMatched = () => {
+                if (controlled) return;
+                const evaluation = questionObj.checkAnswer();
+                completeInteraction(recordConfig, evaluation, container.querySelector('.matching-interaction'));
+            };
+            setupMatchingInteraction(container, _pairsData, feedbackMode, _colors, onAllMatched);
 
             // Attach event handler only in uncontrolled mode AND deferred mode
             if (!controlled && feedbackMode === 'deferred') {
-                const correctPattern = JSON.stringify(_pairsData.correctAnswers);
+                container.addEventListener('click', createInteractionEventHandler(questionObj, recordConfig));
+            }
 
-                container.addEventListener('click', createInteractionEventHandler(questionObj, {
-                    ...config,
-                    scormType: 'matching',
-                    correctPattern
-                }));
+            const initialMatches = parseResponse(normalizeInitialResponse(initialResponse), 'object');
+            if (initialMatches) {
+                questionObj.setResponse(initialMatches);
             }
         },
 
@@ -312,18 +329,14 @@ export function createMatchingQuestion(config) {
 
         reset: () => {
             validateContainer(_container, id);
+            _container._matchingState?.finishFlash?.();
 
             // Clear all visual states
-            _container.querySelectorAll('.matching-item').forEach(item => {
-                item.classList.remove('selected', 'matched', 'correct', 'incorrect', 'flash-incorrect');
-                item.disabled = false;
-                item.style.removeProperty('--pair-color');
-            });
-
-            _container.querySelectorAll('.matching-target').forEach(target => {
-                target.classList.remove('selected', 'matched', 'correct', 'incorrect');
-                target.disabled = false;
-                target.style.removeProperty('--pair-color');
+            _container.querySelectorAll('.matching-item, .matching-target').forEach(el => {
+                el.classList.remove('selected', 'matched', 'correct', 'incorrect', 'flash-incorrect');
+                el.disabled = false;
+                el.style.removeProperty('--pair-color');
+                el.style.removeProperty('--selection-color');
             });
 
             clearFeedback(_container, id);
@@ -335,82 +348,67 @@ export function createMatchingQuestion(config) {
                 stateData.selectedItem = null;
                 stateData.selectedTarget = null;
                 stateData.colorIndex = 0;
+                updateMatchLabels(_container, stateData);
             }
         },
 
         getResponse: () => {
             validateContainer(_container, id);
             const state = _container._matchingState;
-            return state ? { ...state.matches } : {};
+            if (!state) return {};
+
+            return Object.fromEntries(Object.entries(state.matches).map(([itemId, targetId]) => [
+                itemId,
+                _pairsData.correctAnswers[targetId]
+            ]));
         },
 
         setResponse: (matches) => {
             validateContainer(_container, id);
 
-            // Handle array format from automation API (e.g., [{source: "pair-1", target: "pair-1"}])
-            let processedMatches = matches;
-            if (Array.isArray(matches)) {
-                processedMatches = {};
-                matches.forEach(item => {
-                    if (item.source && item.target) {
-                        // Map source ID to target ID/text
-                        // The automation API might pass the target ID or the target text.
-                        // The internal state expects { itemId: matchText }.
-                        // If the input is { source: "pair-1", target: "pair-1" }, we need to know if "pair-1" is the ID or text.
-                        // In this component, match options have IDs same as pair IDs usually, but text is what's stored in state.matches.
+            // Accept { itemId: matchText }, or the automation API's
+            // [{ source: itemId, target: targetId or matchText }]
+            const entries = Array.isArray(matches)
+                ? matches.filter(m => m?.source && m?.target).map(m => [m.source, m.target])
+                : Object.entries(matches && typeof matches === 'object' ? matches : {});
 
-                        // Let's try to find the match text corresponding to the target ID if possible
-                        const targetId = item.target;
-                        const targetOption = _pairsData.matches.find(m => m.id === targetId);
-                        const matchText = targetOption ? targetOption.match : item.target;
-
-                        processedMatches[item.source] = matchText;
-                    }
-                });
-            }
-
-            if (!processedMatches || typeof processedMatches !== 'object') {
+            if (!matches || typeof matches !== 'object') {
                 throw new Error(`setResponse expects an object for matching question "${id}"`);
             }
 
             questionObj.reset();
 
             const state = _container._matchingState;
-            if (state) {
-                state.matches = { ...processedMatches };
+            if (!state) return;
 
-                // Update UI to reflect matches
-                Object.entries(processedMatches).forEach(([itemId, matchText]) => {
-                    const item = _container.querySelector(`.matching-item[data-item-id="${escapeCssSelector(itemId)}"]`);
-                    const target = Array.from(_container.querySelectorAll('.matching-target'))
-                        .find(t => t.querySelector('.matching-target-text')?.textContent.trim() === matchText);
+            entries.forEach(([itemId, answer]) => {
+                const item = findItem(_container, itemId);
+                const targetId = resolveTargetId(_pairsData, state, itemId, answer, Array.isArray(matches));
+                const target = targetId && findTarget(_container, targetId);
+                if (!item || !target) return;
 
-                    if (item && target) {
-                        item.classList.add('matched');
-                        target.classList.add('matched');
+                state.matches[itemId] = targetId;
+                item.classList.add('matched');
+                target.classList.add('matched');
 
-                        // Mirror live matching: immediate mode locks a pair once it is
-                        // confirmed correct; deferred mode keeps pairs re-matchable, so
-                        // a restored response must stay interactive.
-                        if (feedbackMode === 'immediate') {
-                            const isCorrect = _pairsData.correctAnswers[itemId] === matchText;
-                            if (isCorrect) {
-                                item.classList.add('correct');
-                                target.classList.add('correct');
-                                item.disabled = true;
-                                target.disabled = true;
-                            }
-                        }
-
-                        if (feedbackMode === 'deferred') {
-                            const color = _colors[state.colorIndex % _colors.length];
-                            item.style.setProperty('--pair-color', color);
-                            target.style.setProperty('--pair-color', color);
-                            state.colorIndex++;
-                        }
+                // Mirror live matching: immediate mode locks a pair once it is
+                // confirmed correct; deferred mode keeps pairs re-matchable, so
+                // a restored response must stay interactive.
+                if (feedbackMode === 'immediate') {
+                    if (isCorrectMatch(_pairsData, itemId, targetId)) {
+                        [item, target].forEach(el => {
+                            el.classList.add('correct');
+                            el.disabled = true;
+                        });
                     }
-                });
-            }
+                } else {
+                    const color = _colors[state.colorIndex % _colors.length];
+                    item.style.setProperty('--pair-color', color);
+                    target.style.setProperty('--pair-color', color);
+                    state.colorIndex++;
+                }
+            });
+            updateMatchLabels(_container, state);
         },
 
         getCorrectAnswer: () => {
@@ -440,272 +438,249 @@ function shuffleArray(array) {
     return array;
 }
 
-/**
- * Visually show results for deferred feedback mode
- */
-function visuallyShowResults(container, results) {
-    results.forEach(result => {
-        const item = container.querySelector(`.matching-item[data-item-id="${escapeCssSelector(result.itemId)}"]`);
-        const target = Array.from(container.querySelectorAll('.matching-target'))
-            .find(t => t.querySelector('.matching-target-text')?.textContent.trim() === result.userAnswer);
+/** Finds the left-column button for a pair id. */
+function findItem(container, itemId) {
+    return container.querySelector(`.matching-item[data-item-id="${escapeCssSelector(itemId)}"]`);
+}
 
-        if (result.correct) {
-            // Keep green for correct
-            if (item) {
-                item.classList.remove('matched');
-                item.classList.add('correct');
-            }
-            if (target) {
-                target.classList.remove('matched');
-                target.classList.add('correct');
-            }
-        } else {
-            // Flash red then reset incorrect ones
-            if (item) {
-                item.classList.add('flash-incorrect');
-                setTimeout(() => {
-                    item.classList.remove('flash-incorrect', 'matched');
-                    item.disabled = false;
-                    item.style.removeProperty('--pair-color');
-                }, 1000);
-            }
-            if (target) {
-                target.classList.add('flash-incorrect');
-                setTimeout(() => {
-                    target.classList.remove('flash-incorrect', 'matched');
-                    target.disabled = false;
-                    target.style.removeProperty('--pair-color');
-                }, 1000);
-            }
+/** Finds the right-column button for a pair id. */
+function findTarget(container, targetId) {
+    return container.querySelector(`.matching-target[data-match-id="${escapeCssSelector(targetId)}"]`);
+}
 
-            // Remove from state after animation
-            const state = container._matchingState;
-            if (state) {
-                setTimeout(() => {
-                    delete state.matches[result.itemId];
-                }, 1000);
-            }
-        }
-    });
+/** Text of an author string that may contain markup, as the learner sees it. */
+function toPlainText(html) {
+    const template = document.createElement('template');
+    template.innerHTML = String(html);
+    return template.content.textContent.replace(/\s+/g, ' ').trim();
 }
 
 /**
- * Sets up the matching interaction state and click handlers
+ * Whether a target answers an item. Pairs may share the same match text (e.g.
+ * several items that all match "Fruit"), so any target with that text counts.
  */
-function setupMatchingInteraction(container, questionObj, pairsData, feedbackMode, colors) {
+function isCorrectMatch(pairsData, itemId, targetId) {
+    const { correctAnswers } = pairsData;
+    return itemId === targetId ||
+        (correctAnswers[targetId] !== undefined && correctAnswers[itemId]?.trim() === correctAnswers[targetId].trim());
+}
+
+/**
+ * Finds the target id for an answer given as match text or, from the automation
+ * API, as a target id. Prefers the item's own target, then any free target with
+ * the same text, so items sharing a match text each get their own.
+ */
+function resolveTargetId(pairsData, state, itemId, answer, allowId) {
+    if (allowId && pairsData.matches.some(option => option.id === answer)) {
+        return answer;
+    }
+    const used = new Set(Object.values(state.matches));
+    const wanted = toPlainText(answer);
+    const candidates = pairsData.matches.filter(option => !used.has(option.id) && toPlainText(option.match) === wanted);
+    return (candidates.find(option => option.id === itemId) || candidates[0])?.id;
+}
+
+/** Removes a pair's matched/checked look from one of its buttons. */
+function clearMatchStyles(el) {
+    if (!el) return;
+    el.classList.remove('matched', 'correct');
+    el.style.removeProperty('--pair-color');
+}
+
+/** Removes an item's match from state and clears both of its buttons. */
+function unmatch(container, state, itemId) {
+    const targetId = state.matches[itemId];
+    if (targetId === undefined) return;
+    delete state.matches[itemId];
+    clearMatchStyles(findItem(container, itemId));
+    clearMatchStyles(findTarget(container, targetId));
+}
+
+/**
+ * Keeps accessible names in step with the pairing, which is otherwise only
+ * shown by color.
+ */
+function updateMatchLabels(container, state) {
+    const textIn = (el, selector) => visibleText(el.querySelector(selector));
+    const itemByTarget = Object.fromEntries(Object.entries(state.matches).map(([itemId, targetId]) => [targetId, itemId]));
+
+    container.querySelectorAll('.matching-item').forEach(item => {
+        const target = findTargetOrNull(container, state.matches[item.dataset.itemId]);
+        const suffix = target ? `, matched with ${textIn(target, '.matching-target-text')}` : '';
+        item.setAttribute('aria-label', `Match item: ${textIn(item, '.matching-item-text')}${suffix}`);
+        item.setAttribute('aria-pressed', String(item === state.selectedItem));
+    });
+    container.querySelectorAll('.matching-target').forEach(target => {
+        const itemId = itemByTarget[target.dataset.matchId];
+        const item = itemId === undefined ? null : findItem(container, itemId);
+        const suffix = item ? `, matched with ${textIn(item, '.matching-item-text')}` : '';
+        target.setAttribute('aria-label', `Match target: ${textIn(target, '.matching-target-text')}${suffix}`);
+        target.setAttribute('aria-pressed', String(target === state.selectedTarget));
+    });
+}
+
+function visibleText(el) {
+    return (el?.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
+function findTargetOrNull(container, targetId) {
+    return targetId === undefined ? null : findTarget(container, targetId);
+}
+
+/**
+ * Visually show results for deferred feedback mode. Correct pairs turn green;
+ * incorrect ones flash red, then come apart so the learner can try again.
+ */
+function visuallyShowResults(container, results) {
+    const state = container._matchingState;
+    if (!state) return;
+    state.finishFlash?.();
+
+    const flashing = [];
+    results.forEach(result => {
+        const item = findItem(container, result.itemId);
+        const target = findTargetOrNull(container, state.matches[result.itemId]);
+        const buttons = [item, target].filter(Boolean);
+
+        if (result.correct) {
+            buttons.forEach(el => {
+                el.classList.remove('matched');
+                el.classList.add('correct');
+            });
+        } else {
+            buttons.forEach(el => el.classList.add('flash-incorrect'));
+            flashing.push({ itemId: result.itemId, buttons });
+        }
+    });
+    if (!flashing.length) return;
+
+    // Also run early by the next click, reset or restore, so a delayed cleanup
+    // can never undo a match the learner has made since.
+    let timer = null;
+    state.finishFlash = () => {
+        clearTimeout(timer);
+        state.finishFlash = null;
+        flashing.forEach(({ itemId, buttons }) => {
+            buttons.forEach(el => el.classList.remove('flash-incorrect'));
+            unmatch(container, state, itemId);
+        });
+        updateMatchLabels(container, state);
+    };
+    timer = setTimeout(() => state.finishFlash?.(), 1000);
+}
+
+/**
+ * Sets up the matching interaction state and click handlers. The options are
+ * native buttons, so Enter and Space arrive here as clicks.
+ */
+function setupMatchingInteraction(container, pairsData, feedbackMode, colors, onAllMatched) {
     container._matchingState = {
-        matches: {},
+        matches: {}, // item id -> target id
         selectedItem: null,
         selectedTarget: null,
-        pairsData,
-        colorIndex: 0
+        colorIndex: 0,
+        finishFlash: null
     };
 
     container.addEventListener('click', (event) => {
         const state = container._matchingState;
+        const button = event.target.closest('.matching-item, .matching-target');
+        if (!button || button.disabled) return;
 
-        const matchingItem = event.target.closest('.matching-item');
-        if (matchingItem && !matchingItem.disabled) {
-            if (state.selectedTarget) {
-                performMatch(container, state, matchingItem, state.selectedTarget, pairsData, feedbackMode, colors);
-                return;
+        state.finishFlash?.();
+
+        const isItem = button.classList.contains('matching-item');
+        const item = isItem ? button : state.selectedItem;
+        const target = isItem ? state.selectedTarget : button;
+
+        if (item && target) {
+            performMatch(container, state, item, target, pairsData, feedbackMode, colors);
+        } else {
+            const matchedItemId = isItem
+                ? (button.dataset.itemId in state.matches ? button.dataset.itemId : undefined)
+                : Object.keys(state.matches).find(itemId => state.matches[itemId] === button.dataset.matchId);
+
+            if (matchedItemId !== undefined) {
+                unmatch(container, state, matchedItemId);
+                notifyResponseChange(container);
+            } else {
+                selectButton(container, state, button, isItem, feedbackMode, colors);
             }
-            handleItemClick(container, state, matchingItem, feedbackMode, colors);
-            return;
         }
+        updateMatchLabels(container, state);
 
-        const matchingTarget = event.target.closest('.matching-target');
-        if (matchingTarget && !matchingTarget.disabled) {
-            if (state.selectedItem) {
-                performMatch(container, state, state.selectedItem, matchingTarget, pairsData, feedbackMode, colors);
-                return;
-            }
-            if (matchingTarget.classList.contains('matched')) {
-                unmatchTarget(container, state, matchingTarget, feedbackMode);
-                return;
-            }
-            handleTargetClick(container, state, matchingTarget, feedbackMode, colors);
-        }
-    });
-
-    container.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            const target = event.target;
-            if (target.classList.contains('matching-item') || target.classList.contains('matching-target')) {
-                target.click();
-            }
+        if (feedbackMode === 'immediate' && item && target &&
+            Object.keys(state.matches).length === pairsData.items.length) {
+            onAllMatched();
         }
     });
 }
 
-function handleItemClick(container, state, item, feedbackMode, colors) {
-    if (item.classList.contains('matched')) {
-        unmatchItem(container, state, item);
-        return;
+/** Marks a button as the first half of a new match. */
+function selectButton(container, state, button, isItem, feedbackMode, colors) {
+    state.selectedItem = isItem ? button : null;
+    state.selectedTarget = isItem ? null : button;
+
+    // In deferred mode, set the color FIRST before any class changes
+    if (feedbackMode === 'deferred') {
+        button.style.setProperty('--selection-color', colors[state.colorIndex % colors.length]);
     }
 
-    state.selectedItem = item;
-    state.selectedTarget = null;
-
-    // In deferred mode, set the color FIRST before any DOM changes
-    if (feedbackMode === 'deferred' && colors) {
-        const nextColor = colors[state.colorIndex % colors.length];
-        item.style.setProperty('--selection-color', nextColor);
-    }
-
-    // Now clear other selections
-    container.querySelectorAll('.matching-item').forEach(i => {
-        i.classList.remove('selected');
-        if (i !== item) {
-            i.style.removeProperty('--selection-color');
+    container.querySelectorAll('.matching-item, .matching-target').forEach(el => {
+        el.classList.toggle('selected', el === button);
+        if (el !== button) {
+            el.style.removeProperty('--selection-color');
         }
     });
-    container.querySelectorAll('.matching-target').forEach(t => {
-        t.classList.remove('selected');
-        t.style.removeProperty('--selection-color');
-    });
-
-    item.classList.add('selected');
-}
-
-function handleTargetClick(container, state, target, feedbackMode, colors) {
-    state.selectedTarget = target;
-    state.selectedItem = null;
-
-    // In deferred mode, set the color FIRST before any DOM changes
-    if (feedbackMode === 'deferred' && colors) {
-        const nextColor = colors[state.colorIndex % colors.length];
-        target.style.setProperty('--selection-color', nextColor);
-    }
-
-    // Now clear other selections
-    container.querySelectorAll('.matching-item').forEach(i => {
-        i.classList.remove('selected');
-        i.style.removeProperty('--selection-color');
-    });
-    container.querySelectorAll('.matching-target').forEach(t => {
-        t.classList.remove('selected');
-        if (t !== target) {
-            t.style.removeProperty('--selection-color');
-        }
-    });
-
-    target.classList.add('selected');
 }
 
 function performMatch(container, state, item, target, pairsData, feedbackMode, colors) {
     const itemId = item.dataset.itemId;
-    const matchText = target.querySelector('.matching-target-text').textContent.trim();
+    const targetId = target.dataset.matchId;
 
-    // Pre-emptively set the selection color on the target to prevent focus flicker.
-    // The target is about to be matched, so it should share the same color
-    // as the already-selected item.
-    if (feedbackMode === 'deferred') {
-        const currentColor = colors[state.colorIndex % colors.length];
-        target.style.setProperty('--selection-color', currentColor);
-    }
+    state.selectedItem = null;
+    state.selectedTarget = null;
 
-    const correctAnswer = pairsData.correctAnswers[itemId];
-    const isCorrect = matchText === correctAnswer;
-
-    // Immediate feedback mode
+    // Immediate feedback mode: only correct pairs stick
     if (feedbackMode === 'immediate') {
-        if (isCorrect) {
-            item.classList.remove('selected');
-            item.classList.add('matched', 'correct');
-            item.disabled = true;
+        item.classList.remove('selected');
+        target.classList.remove('selected');
 
-            target.classList.remove('selected');
-            target.classList.add('matched', 'correct');
-            target.disabled = true;
-
-            state.matches[itemId] = matchText;
+        if (isCorrectMatch(pairsData, itemId, targetId)) {
+            [item, target].forEach(el => {
+                el.classList.add('matched', 'correct');
+                el.disabled = true;
+            });
+            state.matches[itemId] = targetId;
+            notifyResponseChange(container);
         } else {
-            // Flash red then reset
-            item.classList.add('incorrect');
-            target.classList.add('incorrect');
-
+            // Flash red
+            [item, target].forEach(el => el.classList.add('incorrect'));
             setTimeout(() => {
-                item.classList.remove('incorrect', 'selected');
-                target.classList.remove('incorrect', 'selected');
+                [item, target].forEach(el => el.classList.remove('incorrect'));
             }, 600);
         }
-
-        state.selectedItem = null;
-        state.selectedTarget = null;
         return;
     }
 
-    // Deferred feedback mode - allow any match with color coding
-    const existingItemId = Object.keys(state.matches).find(id => state.matches[id] === matchText);
-    if (existingItemId && existingItemId !== itemId) {
-        const prevItem = container.querySelector(`.matching-item[data-item-id="${escapeCssSelector(existingItemId)}"]`);
-        if (prevItem) {
-            prevItem.classList.remove('matched');
-            prevItem.style.removeProperty('--pair-color');
-        }
-        delete state.matches[existingItemId];
-    }
-
-    if (state.matches[itemId]) {
-        const prevMatchText = state.matches[itemId];
-        const prevTarget = Array.from(container.querySelectorAll('.matching-target'))
-            .find(t => t.querySelector('.matching-target-text')?.textContent.trim() === prevMatchText);
-        if (prevTarget) {
-            prevTarget.classList.remove('matched');
-            prevTarget.style.removeProperty('--pair-color');
-        }
-    }
+    // Deferred feedback mode - allow any match with color coding. Free both
+    // buttons from any pair they were already part of.
+    unmatch(container, state, itemId);
+    Object.keys(state.matches)
+        .filter(otherId => state.matches[otherId] === targetId)
+        .forEach(otherId => unmatch(container, state, otherId));
 
     const color = colors[state.colorIndex % colors.length];
     state.colorIndex++;
 
-    item.classList.remove('selected');
-    item.classList.add('matched');
-    // Don't disable in deferred mode - allow rematching
-    item.style.setProperty('--pair-color', color);
+    [item, target].forEach(el => {
+        // Set the shared color before the class changes to prevent focus flicker
+        el.style.setProperty('--selection-color', color);
+        el.style.setProperty('--pair-color', color);
+        el.classList.remove('selected');
+        el.classList.add('matched');
+    });
 
-    target.classList.remove('selected');
-    target.classList.add('matched');
-    // Don't disable in deferred mode - allow rematching
-    target.style.setProperty('--pair-color', color);
-
-    state.matches[itemId] = matchText;
-    state.selectedItem = null;
-    state.selectedTarget = null;
-}
-
-function unmatchItem(container, state, item) {
-    const itemId = item.dataset.itemId;
-    const matchText = state.matches[itemId];
-    if (!matchText) return;
-
-    const target = Array.from(container.querySelectorAll('.matching-target'))
-        .find(t => t.querySelector('.matching-target-text')?.textContent.trim() === matchText);
-
-    if (target) {
-        target.classList.remove('matched', 'correct');
-        target.style.removeProperty('--pair-color');
-    }
-
-    item.classList.remove('matched', 'correct');
-    item.style.removeProperty('--pair-color');
-    delete state.matches[itemId];
-}
-
-function unmatchTarget(container, state, target, _feedbackMode) {
-    const matchText = target.querySelector('.matching-target-text').textContent.trim();
-    const itemId = Object.keys(state.matches).find(id => state.matches[id] === matchText);
-    if (!itemId) return;
-
-    const item = container.querySelector(`.matching-item[data-item-id="${escapeCssSelector(itemId)}"]`);
-    if (item) {
-        item.classList.remove('matched', 'correct');
-        item.style.removeProperty('--pair-color');
-    }
-
-    target.classList.remove('matched', 'correct');
-    target.style.removeProperty('--pair-color');
-    delete state.matches[itemId];
+    state.matches[itemId] = targetId;
+    notifyResponseChange(container);
 }

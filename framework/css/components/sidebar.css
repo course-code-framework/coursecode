@@ -220,13 +220,15 @@ button.sidebar-toggle:disabled:active {
   overflow: hidden;
   z-index: var(--z-overlay);
   box-shadow: var(--shadow-xl);
-  transition: transform var(--transition-slow);
+  transition: transform var(--transition-slow), visibility var(--transition-slow);
   will-change: transform;
   color: var(--sidebar-text);
 }
 
 .sidebar.collapsed {
   transform: translateX(-100%);
+  /* Keep off-screen controls out of the tab order once the slide-out ends */
+  visibility: hidden;
 }
 
 .sidebar.position-right {
@@ -251,6 +253,7 @@ button.sidebar-toggle:disabled:active {
 
 .app-body.sidebar-static .sidebar.collapsed {
   transform: none;
+  visibility: visible;
 }
 
 .app-body.sidebar-static-right {
@@ -492,7 +495,7 @@ nav#menu::-webkit-scrollbar-thumb:hover {
   line-height: 1;
 }
 
-.nav-section.expanded .toggle-indicator {
+.nav-section.expanded > .section-toggle .toggle-indicator {
   transform: rotate(90deg);
 }
 
@@ -520,11 +523,15 @@ nav#menu::-webkit-scrollbar-thumb:hover {
   padding: 0;
   max-height: 0;
   overflow: hidden;
-  transition: max-height var(--transition-slow);
+  /* Collapsed items must not be reachable with the keyboard */
+  visibility: hidden;
+  transition: max-height var(--transition-slow), visibility var(--transition-slow);
 }
 
-.nav-section.expanded .section-children {
-  max-height: 2000px;
+/* Direct children only, so a collapsed section inside an expanded one stays collapsed */
+.nav-section.expanded > .section-children {
+  max-height: 6000px;
+  visibility: inherit;
 }
 
 /* Nested navigation items within sections */
@@ -549,7 +556,7 @@ nav#menu::-webkit-scrollbar-thumb:hover {
     transition: none;
   }
 
-  .nav-section.expanded .section-children {
+  .nav-section.expanded > .section-children {
     max-height: none;
   }
 }

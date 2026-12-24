@@ -712,7 +712,7 @@ const question = CourseCode.createSelectAnswerQuestion({
 question.render(container.querySelector('#capital-question'));
 ```
 
-`scormType` sets how the answer is reported to the LMS: `choice`, `true-false`, `fill-in`, `matching`, `sequencing`, `numeric`, `likert`, or `other`. The built-in interactions in `framework/js/components/interactions/` use the same helpers and are complete examples.
+`scormType` sets how the answer is reported to the LMS: `choice`, `true-false`, `fill-in`, `matching`, `sequencing`, `numeric`, `likert`, or `other`. Answers are saved automatically on native `change` and `input` events; if your interaction uses drag or click instead of form fields, dispatch a bubbling `change` event from its `[data-interaction-id]` element when the answer changes. The built-in interactions in `framework/js/components/interactions/` use the same helpers and are complete examples.
 
 ### Custom UI Components
 

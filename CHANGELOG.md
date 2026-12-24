@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Preview config panel:** Theme Colors edits `--brand-*` on `:root` in `theme.css` (an existing `--palette-*` line on `:root` is updated in place), adds Charcoal, and reads and edits the file with a CSS parser, so commented-out examples and dark blocks are no longer picked up or changed.
 
 ### Changed
+- **Assessment defaults:** Assessments that leave out `settings` now allow review and show progress, as documented.
+- **`timeOnSlide` with `seconds`:** `seconds` is now enforced like `minSeconds`. Before, such a requirement passed at once.
+- **Video captions:** `data-video-captions` now shows captions, with a CC button to turn them off.
+- **Editing or resetting a checked practice answer:** Changing an answer after Check Answer makes it unchecked again: on the next visit it's restored without feedback, instead of being graded as if it had been submitted. Reset clears the saved answer, so the question comes back blank. Engagement progress isn't affected.
+- **Practice after a correct answer:** An interaction the learner has answered correctly stays correct for engagement. Before, trying it again and getting it wrong could lock a slide with `requireCorrect` again.
+- **Lint for framework development:** ESLint now reports undefined variables (`no-undef`).
 - **Hero height:** The default hero minimum is now `clamp(16rem, 45vh, 30rem)` instead of `60vh` (`clamp(20rem, 55vh, 36rem)` instead of `70vh` for split heroes). Taller content still grows the hero.
 - **Step numbers:** Step numbers use a secondary-only gradient (`--gradient-secondary`) with `--color-on-secondary` text, so the number stays readable across the whole circle. Before, white text sat on a primary-to-secondary gradient.
 - **Palette inputs:** `--palette-*` tokens are now resolved by the framework from the `--brand-*` inputs. A `:root { --palette-blue: ... }` in `theme.css` keeps working: the build treats it as `--brand-blue`, so it now also gets a derived dark-mode color instead of the framework's generic one. Read `var(--palette-*)` in custom CSS as before. CSS injected at runtime (for example a slide `<style>` tag) is not mapped, so set brand colors in `theme.css`.
@@ -30,6 +36,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Article header theming:** `--header-bg` and `--header-text` set in `theme.css` `:root` now apply to the article layout's header in light mode (dark mode: see Dark mode header). Before, the layout replaced them on the header element. Defaults are unchanged in every layout. `data-header-style="solid"` and `"dark"` now take effect in the article layout as well.
 - **Dark mode contrast on secondary fills:** Drag items, sequence items, and secondary buttons no longer render light text on the orange secondary color in dark mode.
 - Dark mode no longer uses a course's light-mode surface, text, or header colors from `:root` (for example a cream `--bg-page`); brand colors get a derived dark counterpart instead (see Added). The checkbox example includes the visible box.
+- **Assessments could reveal numeric answers:** Pressing Enter in a numeric question showed the expected answer during an assessment, and the input's `min`/`max` attributes exposed the accepted range. Enter now does nothing in an assessment. In practice it works like Check Answer, so the result also counts for engagement and is sent to the LMS (before, it wasn't).
+- **Unchecked answers are kept:** Matching, drag-and-drop, sequencing, and hotspot answers, and multiple-choice answers chosen with Enter or Space, are now restored when the learner leaves the slide before checking, like other question types.
+- **`allInteractionsComplete`:** Finished slides no longer lock again, and unfinished ones no longer unlock, depending on how many interactions the current slide has.
+- **LMS records:** Sequencing questions are reported as `sequencing`, and likert questions with one statement as `likert`, with their correct answer; both were reported as `other` without one. Likert questions with several statements stay `other`, which keeps every answer. Hotspot records include the prompt and correct regions, inline fill-in records include their sentence, and auto-checked true/false questions are now recorded and emit `interaction-checked`.
+- **Matching:** Check Answer and Reset work with the keyboard. Questions where items share a match text, or where a match contains HTML or entities, can be answered correctly. A new match made just after a wrong check is no longer removed. `feedbackMode: 'immediate'` questions now complete, so they count for engagement and are sent to the LMS. Screen readers hear which items are paired.
+- **Fill-in:** An empty blank is no longer accepted as a typo of a short answer. Answers containing quotes, HTML, or `$` are restored as typed.
+- **Numeric:** Values exactly on the tolerance are accepted (1.1 for 1 ± 0.1). Units are separated from the number in feedback ("4 items").
+- **True/false:** With `autoCheck`, choosing the other answer within two seconds of a wrong one no longer clears it. The wrong option doesn't stay marked after a new check.
+- **Likert:** Check Answer with nothing selected asks for an answer instead of thanking the learner and counting as complete. The score only counts statements that have a correct answer.
+- **Drag-and-drop:** The remove button on a placed card works with Enter and Space.
+- **Assessment results and review:** Results list the correct order for sequencing, the zone of each drag-and-drop item, one-sided numeric ranges, and likert labels when scale values are numbers. The review list no longer breaks when a prompt contains HTML, and shows the sentence for inline fill-in questions. The intro screen shows the passing score set by the LMS (cmi5 mastery score) when there is one.
+- **Tabs:** The last open tab is restored on required slides when the learner returns.
+- **Timeline and flip cards:** Links, buttons, and fields inside a timeline event or flip card work instead of toggling it. Sequential timelines keep viewed events unlocked on revisit.
+- **Keyboard and screen readers:** Dropdowns open with the arrow keys, close with Escape from the trigger, and expose the selected item. Off-screen carousel slides are out of the Tab order. Focus stays inside modals opened with `hideCloseButton`. Sequencing announces an item's new position after a keyboard move.
+- **Interaction configuration errors** name the interaction and the invalid property instead of failing with "type is not defined".
+- **Cloudflare channel relay example:** `cloudflare-channel-relay.js` failed on every listener connection. If you deployed it, deploy the updated file.
+- **Preview content panel** can be resized again.
+
+**LMS reporting and saving**
+- **SCORM 1.2 courses marked complete too early:** An LMS could mark a course complete when a learner opened it and left. The course now reports `incomplete` at launch.
+- **SCORM 2004 launches:** Externally hosted courses start for first-time learners on LMSs that report unset values as errors, and courses open when an earlier session saved no progress.
+- **Progress on reload and Back:** Reloading an externally hosted course in its first session no longer resets progress. Going back to a finished session with the browser's Back button no longer continues in a session that can't save.
+- **Strict LMSs:** Survey answers, long prompts, and long SCORM 1.2 responses are recorded instead of rejected (SCORM 1.2 responses are cut to its 255-character limit). Numeric answer ranges use the correct `min[:]max` format.
+- **Closing the course:** LTI grades are no longer lost when the learner closes the course while one is being sent. Exiting retries the save after a short network failure. Queued learning data reaches endpoints on other domains when the page closes, and a backlog after an outage is sent in batches of 100 records.
+- **cmi5:** Slide records show the right slide and time.
+- **Error reporting:** Errors raised while another report is being sent are now reported too.
+- **Proxy packages** finish the LMS session on close if the first attempt failed. This needs a rebuilt package.
+- **Example channel relay:** One stalled listener no longer blocks the others.
+
+**Navigation and completion**
+- **Next and Previous:** Next works on slides with `nextTarget` or `exitTarget`. Previous is disabled when there's nothing before the slide, and enabled when `previousTarget` is set. The course starts on the first slide in the learner's sequence.
+- **`navigation.sequence.insert`** now moves the slide to the documented place in the Next/Previous order. It was ignored before.
+- **Gating:** The menu unlocks as soon as the required content is complete. `timeOnSlide` gates count the current visit and open by themselves. The `flag` type is accepted, and `objectiveStatus` checks both `completion_status` and `success_status` when both are set.
+- **Completion:** An assessment on the last slide completes the course right away. Conditional assessments that aren't in the learner's path no longer block completion. Complete & Exit and Exit can be tried again after a failure, and a rating is recorded once.
+- **Exiting:** Email and phone links work without ending the session, Restart no longer triggers a "Leave site?" warning, and leaving partway shows "Session Closed".
+- **Messages:** Startup errors show what went wrong, and learners are told when their progress can't be saved. Error notifications stay until dismissed.
+- **Menu and sidebar:** Labels can contain quotes and `<`, nested sections stay open, document gallery downloads work, and a closed sidebar can't be reached with the keyboard. The presentation layout with a sidebar has Exit and settings. Shortcut hints for keys that did nothing are gone.
+
+**Assessments and engagement**
+- Minimal assessment configurations no longer crash. Remedial returns respect the attempt limit, `remedialSlideId` works again, and an assessment can't be submitted twice.
+- Engagement progress never shows 100% while the slide is locked, and it handles `mode: 'any'`. The slide's `message` is shown.
+- Every tab group and accordion on a slide counts toward `viewAllTabs` and `viewAllPanels`, and each tab group restores its own open tab.
+- `viewAllModals` counts only modals with a `data-modal-id`. `viewAllLightboxes` works.
+
+**Audio, video, and components**
+- **Narration:** Audio, video, and modal requirements complete with the documented markup, without extra `data-…-required` attributes. Play retries narration that failed to load. Seeking while paused updates the progress bar, and leaving before the media loads keeps the saved position.
+- **Several players on one slide** no longer disable each other. Play and mute work after opening several audio modals.
+- **Video:** The mute button shows its state, fullscreen works on iPhone, videos that can't load report an error, and YouTube and Vimeo embeds have an accessible name.
+- **Portable HTML:** Audio, video, lightboxes, and embeds work in single-file exports.
+- **Modals and lightboxes:** They open without waiting for narration, can be opened from one another, and keep and return focus. Body text can start with `#`.
+- **Accordions, tooltips, and hotspots:** Interactions inside short-form accordions work, collapse panels don't cut off content, tooltips keep their descriptions, and viewed hotspots stay marked.
+- **Conditional content** updates immediately and hides correctly with reduced motion.
+
+**Preview**
+- **Visual editing changes only what you edited.** Saving text, tags, questions, or Config settings could land on the wrong element or rewrite unrelated code, comments, functions, and line endings. Values computed in code are refused with a message instead of being damaged. Failed saves always show a message, and leaving Edit Mode saves the text you were typing.
+- **Interactions and Config panels** can edit every question type, including question banks and multi-select questions, and save valid scoring, gating, objective, and engagement values.
+- **Simulated LMS:** It follows SCORM, cmi5, and LTI more closely, including counts, statuses, and resuming after a live reload. The Debug panel shows objective scores, responses, xAPI verbs, and readable errors.
+- **Startup:** The course loads once and remembers your Skip Gating choice. `?skipGating` and `?debug=true` work in the live preview.
+- **Review and exported previews** show answer choices, assessments, tables, and full formatting, print correctly, and support LTI builds. Media can be seeked. After `preview --export`, the next build no longer fails lint on the exported files.
+- **MCP tools** recover from failed starts and preview restarts without leaving browsers running.
+
+**Command line**
+- **PowerPoint import:** Imported courses open, preview, and build, keep the slide order, and use `--name`. Images are checked before anything is written.
+- **Convert:** PDFs with percent signs convert, PowerPoint text keeps the order shown, files with the same name don't overwrite each other, and failures are reported.
+- **Narration:** Text is read exactly as written, so some audio shows as out of date once. Regenerating one slide keeps the others, a dry run needs no API key, and environment variables take priority over `.env`.
+- **Content export:** Tables, tabs, layout components, code, and question banks are included. JSON export respects `--no-answers`, `--no-feedback`, `--no-interactions`, and `--interactions-only`; before, answers were included anyway.
+- **Create, new, clean, and upgrade:** Titles can contain `$`, names with punctuation work, `clean` keeps demo files you replaced, and `upgrade` works without a recorded version and never overwrites an earlier config backup.
+- **Build and dev:** `build --no-zip` works (existing projects need `coursecode upgrade --configs`). `dev` reports failures. `dev` and `export html` work without a local install.
+- **Cloud commands:** Clear messages for expired sessions, closed input, and folder names that can't be used. An expired session asks you to sign in again. A course deleted in Cloud can be deployed again, and GitHub-linked courses are stopped before the build starts.
+- **Lint:** Fewer false errors, new checks for assessment settings, objectives, and gating, and a clear message when an assessment file has a syntax error. Custom icons appear in the catalog.
 
 ## [0.4.6] - 2026-12-02
 

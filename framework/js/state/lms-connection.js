@@ -337,6 +337,15 @@ class LMSConnection {
      * Sets up lifecycle handlers for page unload/hide events.
      */
     setupLifecycleHandlers() {
+        let endedByUnload = false;
+
+        // The LMS session ended when the page was hidden, so a page restored
+        // from the back/forward cache could never save again. Reload to start
+        // a new session, or show the launch error if the LMS refuses one.
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted && endedByUnload) window.location.reload();
+        });
+
         // Layer 4: Auto-Terminate on Unload (Emergency Save)
         window.addEventListener('pagehide', () => {
             if (this.isTerminated) return;
@@ -373,7 +382,10 @@ class LMSConnection {
                         stack: error.stack
                     });
                 }
-                if (this.isTerminated) this._stopKeepAlive();
+                if (this.isTerminated) {
+                    endedByUnload = true;
+                    this._stopKeepAlive();
+                }
                 return;
             }
 

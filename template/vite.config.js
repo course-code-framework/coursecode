@@ -16,6 +16,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname);
 const BUILD_OUTPUT = process.env.COURSECODE_OUT_DIR || 'dist';
 const DIST_DIR = path.resolve(ROOT_DIR, BUILD_OUTPUT);
+const SKIP_ZIP = process.env.COURSECODE_SKIP_ZIP === 'true';
 const PORTABLE_HTML = process.env.COURSECODE_PORTABLE_HTML === 'true';
 const SUPPORTED_BROWSER_TARGETS = ['chrome111', 'edge111', 'firefox114', 'safari16.4'];
 
@@ -299,7 +300,7 @@ function scormPostBuild(isDev, { isWatchBuild }) {
           // Stamp LMS format meta tag for runtime driver selection
           indexContent = indexContent.replace(
             '<meta charset="UTF-8" />',
-            `<meta charset="UTF-8" />\n  <meta name="lms-format" content="${config.lmsFormat}" />\n  <meta name="coursecode-id" content="${escapeHtmlAttribute(`${config.title}:${config.version}`)}" />`
+            () => `<meta charset="UTF-8" />\n  <meta name="lms-format" content="${config.lmsFormat}" />\n  <meta name="coursecode-id" content="${escapeHtmlAttribute(`${config.title}:${config.version}`)}" />`
           );
 
           fs.writeFileSync(indexDest, indexContent, 'utf-8');
@@ -337,10 +338,16 @@ function scormPostBuild(isDev, { isWatchBuild }) {
             }
 
             console.log('✓ Package structure valid');
+          } else {
+            validateExternalHostingConfig(config);
+          }
+
+          if (SKIP_ZIP) return;
+
+          if (!isExternalFormat) {
             console.log('\n📦 Creating package archive...');
             await createStandardPackage({ rootDir: ROOT_DIR, distDir: DIST_DIR, config });
           } else {
-            validateExternalHostingConfig(config);
             console.log('\n📦 Creating external hosting package archives...');
             await createExternalPackagesForClients({ rootDir: ROOT_DIR, config });
           }

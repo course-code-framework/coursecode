@@ -147,7 +147,7 @@ export function formatLearnerResponseForScorm(interactionType, response) {
 
         case 'numeric':
             // Numeric string or range object
-            // SCORM 2004 correct_responses format: "value" or "min[:max]"
+            // SCORM 2004 correct_responses format: "value" or "min[:]max"
             if (typeof response === 'number') {
                 return String(response);
             }
@@ -167,7 +167,7 @@ export function formatLearnerResponseForScorm(interactionType, response) {
                     return String(rangeObj.exact);
                 }
                 if (rangeObj.min !== undefined && rangeObj.max !== undefined) {
-                    return `${rangeObj.min}[:${rangeObj.max}]`;
+                    return `${rangeObj.min}[:]${rangeObj.max}`;
                 }
                 if (rangeObj.min !== undefined) {
                     return String(rangeObj.min);
@@ -185,7 +185,7 @@ export function formatLearnerResponseForScorm(interactionType, response) {
                             return String(parsed.exact);
                         }
                         if (parsed.min !== undefined && parsed.max !== undefined) {
-                            return `${parsed.min}[:${parsed.max}]`;
+                            return `${parsed.min}[:]${parsed.max}`;
                         }
                         if (parsed.min !== undefined) {
                             return String(parsed.min);
@@ -241,6 +241,19 @@ export const SCORM_12_INTERACTION_TYPES = [
     'numeric'
 ];
 
+const SCORM_12_FEEDBACK_LIMIT = 255;
+
+/** Smallest permitted maximum for SCORM 2004 localized description strings. */
+const SCORM_2004_DESCRIPTION_LIMIT = 250;
+
+/**
+ * Fits a description into the SCORM 2004 localized_string_type. Strict LMSs
+ * reject longer or multi-line values, which would lose the whole record.
+ */
+export function formatDescriptionForScorm2004(description) {
+    return String(description).replace(/\s+/g, ' ').trim().slice(0, SCORM_2004_DESCRIPTION_LIMIT);
+}
+
 /**
  * Converts framework/SCORM 2004 interaction data to the materially different
  * SCORM 1.2 vocabulary and response syntax.
@@ -269,6 +282,8 @@ export function serializeInteractionForScorm12(interaction) {
             serialized = serialized.replaceAll('[,]', ',');
         } else if (interaction.type === 'matching') {
             serialized = serialized.replaceAll('[.]', '.').replaceAll('[,]', ',');
+        } else if (interaction.type === 'numeric') {
+            serialized = serialized.replaceAll('[:]', ':');
         }
 
         // CMIString values in SCORM 1.2 are ASCII. Escape non-ASCII code units
@@ -278,6 +293,10 @@ export function serializeInteractionForScorm12(interaction) {
         );
     };
 
+    // Strict 1.2 LMSs reject CMIFeedback values over 255 characters, which
+    // would lose the whole interaction record.
+    const convertFeedback = value => convertResponse(value).slice(0, SCORM_12_FEEDBACK_LIMIT);
+
     const result = interaction.result === 'incorrect'
         ? 'wrong'
         : interaction.result;
@@ -286,13 +305,13 @@ export function serializeInteractionForScorm12(interaction) {
         ...interaction,
         id: convertResponse(interaction.id),
         type,
-        learner_response: convertResponse(interaction.learner_response),
+        learner_response: convertFeedback(interaction.learner_response),
         result,
         correct_responses: interaction.correct_responses?.map(item => {
             if (typeof item === 'object' && item !== null && 'pattern' in item) {
-                return { ...item, pattern: convertResponse(item.pattern) };
+                return { ...item, pattern: convertFeedback(item.pattern) };
             }
-            return convertResponse(item);
+            return convertFeedback(item);
         }),
         objectives: interaction.objectives?.map(convertResponse)
     };

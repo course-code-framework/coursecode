@@ -60,6 +60,7 @@ import engagementManager from '../../engagement/engagement-manager.js';
 import * as NavigationState from '../../navigation/NavigationState.js';
 import { announceToScreenReader } from './index.js';
 import { logger } from '../../utilities/logger.js';
+import { isFromNestedControl } from '../../utilities/utilities.js';
 
 /**
  * Initializes all flip card components within a container.
@@ -109,9 +110,7 @@ export function initFlipCards(root) {
     }
 
     // Initialize each flip card
-    flipCards.forEach(card => {
-        init(card);
-    });
+    const instances = flipCards.map(card => init(card));
 
     return {
         /**
@@ -163,8 +162,7 @@ export function initFlipCards(root) {
          * Destroy event listeners
          */
         destroy() {
-            // Individual card cleanup is handled by init
-            // This is mainly for consistency with other component APIs
+            instances.forEach(instance => instance.destroy());
         }
     };
 }
@@ -196,6 +194,9 @@ export function init(element) {
 
     // Toggle flip state
     const toggleFlip = (e) => {
+        // Links, buttons and fields on the card work without flipping it
+        if (isFromNestedControl(e, element)) return;
+
         // Prevent default if it's a keydown event to avoid scrolling
         if (e.type === 'keydown') {
             e.preventDefault();

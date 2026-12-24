@@ -77,7 +77,16 @@ export function initNotificationTriggers(container) {
     };
 }
 
-export function showNotification(message, type = 'info', duration = 5000, options = {}) {
+/**
+ * Shows a notification.
+ * @param {string} message
+ * @param {string} [type='info'] - 'info', 'success', 'warning' or 'error'
+ * @param {number} [duration] - Milliseconds; 0 stays until dismissed. Errors stay by default, others 5000.
+ * @param {object} [options]
+ * @param {boolean} [options.dismissible=true]
+ * @returns {string} Notification ID
+ */
+export function showNotification(message, type = 'info', duration = type === 'error' ? 0 : 5000, options = {}) {
     if (!initialized) {
         setup();
     }

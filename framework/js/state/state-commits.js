@@ -123,8 +123,11 @@ export class CommitScheduler {
         }
 
         // If a commit is currently in-flight, wait for it before continuing.
+        // If it fails, its writes are dirty again: retry them now so a
+        // critical action does not give up on an earlier background failure.
         if (this._inFlightCommit) {
-            await this._inFlightCommit;
+            await this._settleInFlightCommit();
+            if (this._autoBatchDirty) await this.flush();
         }
     }
 
@@ -134,7 +137,7 @@ export class CommitScheduler {
     async commitToLMS() {
         // Critical commits should not race with auto-batch commits.
         if (this._inFlightCommit) {
-            await this._inFlightCommit;
+            await this._settleInFlightCommit();
         }
 
         if (this._autoBatchTimer) {
@@ -171,6 +174,9 @@ export class CommitScheduler {
             eventBus.emit('state:committed');
             return true;
         } catch (error) {
+            // Nothing was saved, so the next flush must write everything again.
+            this._autoBatchDirty = true;
+            this._autoBatchSuspendDirty = true;
             const classification = classifyLmsError(error);
             const stateSnapshot = {
                 domains: Object.keys(this._domains.state),
@@ -206,6 +212,18 @@ export class CommitScheduler {
 
     // --- Private ---
 
+    /**
+     * Waits until no commit is in flight. The commit's owner reports a failure
+     * and marks its writes dirty again.
+     */
+    async _settleInFlightCommit() {
+        while (this._inFlightCommit) {
+            try {
+                await this._inFlightCommit;
+            } catch { /* Reported by the commit's owner. */ }
+        }
+    }
+
     async _executeCommit(propagateError = false) {
         this._autoBatchTimer = null;
 
@@ -213,7 +231,7 @@ export class CommitScheduler {
 
         // Avoid overlapping commits; wait and re-evaluate dirty state.
         if (this._inFlightCommit) {
-            await this._inFlightCommit;
+            await this._settleInFlightCommit();
             if (!this._autoBatchDirty) return;
         }
 

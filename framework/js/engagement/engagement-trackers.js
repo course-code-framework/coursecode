@@ -180,10 +180,36 @@ export function trackInteraction(slideId, interactionId, completed, correct) {
     }
     const state = this._getState();
     if (!state[slideId]) return;
-    state[slideId].tracked.interactionsCompleted[interactionId] = { completed, correct };
+    // High-water mark, like every other tracked field: practising again after a
+    // correct answer must not lock a slide the learner already unlocked.
+    const previous = state[slideId].tracked.interactionsCompleted[interactionId];
+    state[slideId].tracked.interactionsCompleted[interactionId] = {
+        completed: completed || previous?.completed === true,
+        correct: correct || previous?.correct === true
+    };
     this._setState(state);
     logger.debug(`[EngagementManager] Interaction: ${interactionId} (completed: ${completed}, correct: ${correct})`);
     this._checkAndEmitProgress(slideId);
+}
+
+/**
+ * Marks a slide as the one whose interactions are in the interaction registry.
+ * Call when the registry is cleared for a new slide.
+ */
+export function setInteractionSlide(slideId) {
+    this._interactionSlideId = slideId;
+}
+
+/**
+ * Stores how many interactions a slide has once it finished rendering, so
+ * allInteractionsComplete can be evaluated after the learner moves on.
+ */
+export function registerInteractionTotal(slideId, total) {
+    if (!slideId || !Number.isInteger(total) || total < 0) return;
+    const state = this._getState();
+    if (!state[slideId] || state[slideId].tracked.interactionsTotal === total) return;
+    state[slideId].tracked.interactionsTotal = total;
+    this._setState(state);
 }
 
 /** Scroll depth — numeric high-water mark, not array/boolean. */
@@ -204,21 +230,29 @@ export function trackScrollDepth(slideId, percentage) {
 // Active Selection Persistence
 // =========================================================================
 
-/** Save the currently active tab so it can be restored on revisit. */
-export function saveActiveTab(slideId, tabId) {
+/**
+ * Save the currently active tab so it can be restored on revisit.
+ * @param {string[]} [groupTabIds] - Every tab in the same group, so each group on a slide keeps its own
+ */
+export function saveActiveTab(slideId, tabId, groupTabIds = []) {
     if (!slideId || !tabId) return;
     const state = this._getState();
     if (!state[slideId]) return;
-    state[slideId].tracked.activeTab = tabId;
+    const tracked = state[slideId].tracked;
+    tracked.activeTab = tabId;
+    if (groupTabIds.length) {
+        tracked.activeTabs = [...(tracked.activeTabs || []).filter(id => !groupTabIds.includes(id)), tabId];
+    }
     this._setState(state);
 }
 
-/** Get the last active tab for a slide, or null if none saved. */
-export function getActiveTab(slideId) {
+/** Get the last active tab for a slide (or for one group of tabs on it), or null if none saved. */
+export function getActiveTab(slideId, groupTabIds = []) {
     if (!slideId) return null;
     const state = this._getState();
     if (!state[slideId]) return null;
-    return state[slideId].tracked.activeTab ?? null;
+    const { activeTab, activeTabs } = state[slideId].tracked;
+    return activeTabs?.find(id => groupTabIds.includes(id)) ?? activeTab ?? null;
 }
 
 // =========================================================================

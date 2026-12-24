@@ -7,9 +7,12 @@ import {
     clearFeedback,
     normalizeInitialResponse,
     validateContainer,
-    registerCoreInteraction
+    registerCoreInteraction,
+    notifyResponseChange,
+    parseResponse
 } from './interaction-base.js';
-import { shuffleArray } from '../../utilities/utilities.js';
+import { shuffleArray, toAttributeText } from '../../utilities/utilities.js';
+import AccessibilityManager from '../../managers/accessibility-manager.js';
 
 // Metadata for sequencing interaction type
 export const metadata = {
@@ -24,7 +27,7 @@ export const metadata = {
     },
     formatCorrectAnswer: (question, correctAnswer) => {
         let html = '<ol class="list-decimal pl-4 m-0">';
-        const correctOrder = Array.isArray(correctAnswer) ? correctAnswer : [];
+        const correctOrder = parseResponse(correctAnswer || null, 'array') || [];
         const items = question.items || [];
 
         correctOrder.forEach(itemId => {
@@ -38,7 +41,7 @@ export const metadata = {
     },
     formatUserResponse: (question, response) => {
         let html = '<ol class="list-decimal pl-4 m-0">';
-        const userOrder = Array.isArray(response) ? response : [];
+        const userOrder = parseResponse(response || null, 'array') || [];
         const items = question.items || [];
 
         userOrder.forEach(itemId => {
@@ -189,7 +192,7 @@ export function createSequencingQuestion(config) {
                              data-item-id="${item.id}" 
                              role="listitem"
                              tabindex="0"
-                             aria-label="${item.text}. Press Up or Down arrow to reorder.">
+                             aria-label="${toAttributeText(item.text)}. Press Up or Down arrow to reorder.">
                             <span class="item-text">${item.text}</span>
                         </div>
                     `;
@@ -215,7 +218,11 @@ export function createSequencingQuestion(config) {
             if (_clickHandler && _clickHandlerContainer) {
                 _clickHandlerContainer.removeEventListener('click', _clickHandler);
             }
-            _clickHandler = createInteractionEventHandler(questionObj, config);
+            _clickHandler = createInteractionEventHandler(questionObj, {
+                ...config,
+                scormType: 'sequencing',
+                correctPattern: JSON.stringify(correctOrder)
+            });
             _clickHandlerContainer = container;
             container.addEventListener('click', _clickHandler);
         },
@@ -276,7 +283,11 @@ export function createSequencingQuestion(config) {
     // Helper to update internal order state based on DOM
     function updateOrderFromDOM(listContainer) {
         const itemElements = Array.from(listContainer.querySelectorAll('.sequence-item'));
+        const previousOrder = _currentOrder.join('\n');
         _currentOrder = itemElements.map(el => el.dataset.itemId);
+        if (_currentOrder.join('\n') !== previousOrder) {
+            notifyResponseChange(_container);
+        }
     }
 
     function attachDragAndDropListeners(list) {
@@ -419,33 +430,20 @@ export function createSequencingQuestion(config) {
             if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                 e.preventDefault();
 
-                if (e.key === 'ArrowUp') {
-                    const prev = item.previousElementSibling;
-                    if (prev) {
-                        // Capture reference for animationend callback
-                        const movedItem = item;
-                        list.insertBefore(movedItem, prev);
-                        movedItem.classList.add('settling');
-                        movedItem.addEventListener('animationend', () => {
-                            movedItem.classList.remove('settling');
-                        }, { once: true });
-                        movedItem.focus();
-                        updateOrderFromDOM(list);
-                    }
-                } else if (e.key === 'ArrowDown') {
-                    const next = item.nextElementSibling;
-                    if (next) {
-                        // Capture reference for animationend callback
-                        const movedItem = item;
-                        list.insertBefore(movedItem, next.nextSibling);
-                        movedItem.classList.add('settling');
-                        movedItem.addEventListener('animationend', () => {
-                            movedItem.classList.remove('settling');
-                        }, { once: true });
-                        movedItem.focus();
-                        updateOrderFromDOM(list);
-                    }
-                }
+                const sibling = e.key === 'ArrowUp' ? item.previousElementSibling : item.nextElementSibling;
+                if (!sibling) return;
+
+                list.insertBefore(item, e.key === 'ArrowUp' ? sibling : sibling.nextSibling);
+                item.classList.add('settling');
+                item.addEventListener('animationend', () => {
+                    item.classList.remove('settling');
+                }, { once: true });
+                item.focus();
+                updateOrderFromDOM(list);
+
+                const label = item.querySelector('.item-text')?.textContent.trim();
+                const position = _currentOrder.indexOf(item.dataset.itemId) + 1;
+                AccessibilityManager.announce(`${label}, position ${position} of ${_currentOrder.length}`, 'assertive');
             }
         });
     }
