@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
 ### Changed
 - **Default passing score:** Assessments without a `passingScore` now need 70%, as documented. Before, any score passed. An explicit `passingScore: 0` still passes everyone.
 - **Stricter lint:** `coursecode lint` now checks every assessment question and question bank, including `weight`, question types and duplicate IDs. Before, these checks were skipped whenever questions were found, so some courses may show errors for the first time.
@@ -35,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Custom components and interactions** are no longer skipped because their file name contains `-base` or ends in `index.js`.
 
 **Preview and command line**
-- **Visual editing** always changes the element you clicked, or refuses and says why. Before, it could change another element when a slide had several templates. Changing an element's tag works again.
+- **Visual editing** always changes the element you clicked, or refuses and says why. Before, it could change another element when a slide had several templates. Changing an element's tag now works.
 - **Reconnecting:** The preview page reconnects and reloads after a server restart, without losing unsaved edits. Rebuilds no longer reload the course while you type.
 - **`/__lms/configure`** also applies to the preview page that is open.
 - **`coursecode login`** keeps waiting through network failures until the code expires.
