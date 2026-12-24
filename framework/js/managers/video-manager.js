@@ -328,7 +328,7 @@ class VideoManager {
 
         listeners.error = () => {
             const error = video.error;
-            const errorMessage = error ? `${error.code}: ${error.message}` : 'Unknown error';
+            const errorMessage = error ? `${error.code}: ${error.message}` : 'The file could not be loaded, or the browser does not support its format';
 
             if (this.activeVideo === video) {
                 this.state.isPlaying = false;

@@ -76,6 +76,9 @@ jobs:
       - name: Setup Chrome
         id: setup-chrome
         uses: browser-actions/setup-chrome@v1
+        with:
+          # The default Chromium snapshot can't play MP4 video
+          chrome-version: stable
 
       - name: Install dependencies
         run: npm ci
