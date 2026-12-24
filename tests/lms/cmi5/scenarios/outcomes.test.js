@@ -118,6 +118,8 @@ describe('scored course (moveOn Completed)', () => {
         await course.waitForText('Passed');
         await course.exit();
         const { sessions, au } = await learner.record();
+        expect(sessions[0].verbs).toEqual([...START, 'completed', 'satisfied', 'failed', 'terminated']);
+        expect(sessions[0].find('failed').result.score).toEqual({ scaled: 0.2 });
         expect(sessions[1].verbs).toEqual([...START, 'passed', 'terminated']);
         expect(au).toMatchObject({ isCompleted: 1, isPassed: 1 });
     });
