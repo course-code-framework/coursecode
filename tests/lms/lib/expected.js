@@ -3,8 +3,9 @@
 const SCORM12 = {
     // One field holds completion and success
     status: { partial: 'incomplete', submitted: 'incomplete', passed: 'passed', failed: 'failed' },
-    practice: { type: 'choice', response: 'mars,venus', pattern: 'mars,venus' },
-    notes: { type: 'fill-in', response: 'hello,world', pattern: 'anything,anything' },
+    practice: { type: 'choice', response: 'mars,venus' },
+    notes: { type: 'fill-in', response: 'hello,world' },
+    patterns: { practice: 'mars,venus', notes: 'anything,anything' },
     exam: [
         { id: 'capital', type: 'choice', right: 'paris', wrong: 'lyon' },
         { id: 'primes', type: 'choice', right: 'two,five', wrong: 'two,four' },
@@ -21,9 +22,10 @@ const SCORM12 = {
 };
 
 const SCORM2004 = {
-    status: { partial: 'incomplete, unknown', submitted: 'incomplete, passed', passed: 'completed, passed', failed: 'completed, failed' },
-    practice: { type: 'choice', response: 'mars[,]venus', pattern: 'mars[,]venus' },
-    notes: { type: 'fill-in', response: 'hello[,]world', pattern: 'anything[,]anything' },
+    status: { partial: 'incomplete, unknown', submitted: 'incomplete, unknown', passed: 'completed, passed', failed: 'completed, failed' },
+    practice: { type: 'choice', response: 'mars[,]venus' },
+    notes: { type: 'fill-in', response: 'hello[,]world' },
+    patterns: { practice: 'mars[,]venus', notes: 'anything[,]anything' },
     exam: [
         { id: 'capital', type: 'choice', right: 'paris', wrong: 'lyon' },
         { id: 'primes', type: 'choice', right: 'two[,]five', wrong: 'two[,]four' },

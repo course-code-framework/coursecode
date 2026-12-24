@@ -1,5 +1,6 @@
-/** Course for the real-LMS tests (tests/lms). build-course.js also builds it without the exam and its score. */
-const withExam = true;
+/** Course for the real-LMS tests (tests/lms). build-course.js builds every variant: exam, exam-last, no-assessment. */
+const variant = 'exam';
+const withExam = variant !== 'no-assessment';
 
 export const courseConfig = {
     metadata: {
@@ -20,7 +21,9 @@ export const courseConfig = {
         ...(withExam
             ? [{ type: 'assessment', id: 'exam', component: '@slides/exam.js', title: 'Exam', engagement: { required: false } }]
             : []),
-        { type: 'slide', id: 'finish', component: '@slides/finish.js', title: 'Finish', engagement: { required: false } }
+        ...(variant !== 'exam-last'
+            ? [{ type: 'slide', id: 'finish', component: '@slides/finish.js', title: 'Finish', engagement: { required: false } }]
+            : [])
     ],
     navigation: { sidebar: { enabled: true } },
     completion: { promptForComments: true, promptForRating: true }

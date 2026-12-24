@@ -23,6 +23,7 @@ docker compose --file tests/lms/moodle/compose.yml down --volumes
 |----------|---------|
 | `MOODLE_SCORM_STANDARD=1` | Installs Moodle in SCORM 1.2 standard mode |
 | `LMS_COURSE_ZIP` | Tests this package instead, such as a cloud proxy zip of the same course |
+| `LMS_COURSE_EXAM_LAST_ZIP` | The same, for the course that ends with the exam |
 | `LMS_COURSE_NO_ASSESSMENT_ZIP` | The same, for the course without an exam |
 
 Screenshots, the browser log and the packages of failed tests are in `tests/lms/.work`, and in the artifacts of the
@@ -33,7 +34,7 @@ workflow run.
 | Path | Purpose |
 |------|---------|
 | `course/` | The test course |
-| `build-course.js` | Builds the course into two packages: with and without the exam |
+| `build-course.js` | Builds the course into three packages: `exam`, `exam-last` and `no-assessment` |
 | `<lms>/install.sh`, `<lms>/compose.yml` | Installs the LMS at `http://lms.test`, with pinned versions |
 | `<lms>/cli/` | PHP scripts that run inside the LMS: add a learner, import a zip, read the records |
 | `lib/<lms>.js` | Adapter: `importPackage`, `addLearner`, `login`, `launch`, `leaveByLink`, `records` |

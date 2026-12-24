@@ -19,12 +19,14 @@ $id = (int) ($node['cmi_node_id'] ?? 0);
 harness_output([
     'node' => $node,
     'interactions' => $rows(
-        'SELECT i.*, r.pattern, o.id AS objective FROM cmi_interaction i
-      LEFT JOIN cmi_correct_response r ON r.cmi_interaction_id = i.cmi_interaction_id
-      LEFT JOIN cmi_objective o ON o.cmi_interaction_id = i.cmi_interaction_id
-          WHERE i.cmi_node_id = %s ORDER BY i.cmi_interaction_id',
+        'SELECT * FROM cmi_interaction WHERE cmi_node_id = %s ORDER BY cmi_interaction_id',
         [$id]
     ),
+    'patterns' => array_column($rows(
+        'SELECT r.pattern FROM cmi_correct_response r JOIN cmi_interaction i ON i.cmi_interaction_id = r.cmi_interaction_id
+          WHERE i.cmi_node_id = %s ORDER BY r.cmi_correct_resp_id',
+        [$id]
+    ), 'pattern'),
     'objectives' => $rows(
         'SELECT * FROM cmi_objective WHERE cmi_node_id = %s AND COALESCE(cmi_interaction_id, 0) = 0 ORDER BY cmi_objective_id',
         [$id]

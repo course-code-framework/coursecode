@@ -13,7 +13,7 @@ const LMS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(LMS_DIR, '../../bin/cli.js');
 const WORK = path.join(LMS_DIR, '.work');
 const PACKAGES = path.join(WORK, 'packages');
-const VARIANTS = { exam: true, 'no-assessment': false };
+const VARIANTS = ['exam', 'exam-last', 'no-assessment'];
 
 function coursecode(args, cwd) {
     const { status } = spawnSync(process.execPath, [CLI, ...args], { cwd, stdio: 'inherit' });
@@ -32,11 +32,11 @@ fs.cpSync(path.join(LMS_DIR, 'course'), path.join(project, 'course'), { recursiv
 
 const configPath = path.join(project, 'course', 'course-config.js');
 const config = fs.readFileSync(configPath, 'utf8');
-const SWITCH = 'const withExam = true;';
+const SWITCH = "const variant = 'exam';";
 if (!config.includes(SWITCH)) throw new Error(`course-config.js must contain: ${SWITCH}`);
 
-for (const [variant, withExam] of Object.entries(VARIANTS)) {
-    fs.writeFileSync(configPath, config.replace(SWITCH, `const withExam = ${withExam};`));
+for (const variant of VARIANTS) {
+    fs.writeFileSync(configPath, config.replace(SWITCH, `const variant = '${variant}';`));
     for (const name of fs.readdirSync(project).filter(file => file.endsWith('.zip'))) {
         fs.rmSync(path.join(project, name));
     }

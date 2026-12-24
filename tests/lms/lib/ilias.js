@@ -15,6 +15,10 @@ export const ilias = {
     format: 'scorm2004',
     suspendLimit: 64000,
     grades: { passed: 'completed', failed: 'failed' },
+    // ILIAS turns the answers "true" and "false" into booleans, and stores those as text
+    storedAnswers: { true: '1', false: '' },
+    // Complete & Exit ends the attempt (cmi.exit is not "suspend"), and ILIAS starts the next one from nothing
+    keepsFinishedAttempt: false,
 
     importPackage(zip, { name, popup = false }) {
         return cli('import', { zip: `/packages/${stagePackage(zip)}`, name, popup: popup ? 1 : 0 }).refid;
@@ -56,7 +60,7 @@ export const ilias = {
 
     /** What ILIAS recorded for the learner. It keeps one record per learner and overwrites it. */
     records(learner, module) {
-        const { node, interactions, objectives, comments, user, progress } = cli('records', { username: learner, refid: module });
+        const { node, interactions, patterns, objectives, comments, user, progress } = cli('records', { username: learner, refid: module });
         return {
             attempts: user?.package_attempts ?? 0,
             grade: PROGRESS[progress] ?? progress,
@@ -75,11 +79,11 @@ export const ilias = {
                 type: row.c_type,
                 response: row.learner_response,
                 result: row.result,
-                pattern: row.pattern ?? undefined,
-                objective: row.objective ?? undefined,
                 time: row.c_timestamp
             })),
-            objectives: objectives.map(row => ({ id: row.id, status: row.success_status, score: text(row.c_raw) }))
+            patterns,
+            // Without a status: the objective of an interaction, which ILIAS stores apart from it
+            objectives: objectives.filter(row => row.success_status).map(row => ({ id: row.id, status: row.success_status, score: text(row.c_raw) }))
         };
     }
 };

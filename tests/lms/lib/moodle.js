@@ -21,6 +21,7 @@ export const moodle = {
     format: 'scorm1.2',
     suspendLimit: 4096,
     grades: { passed: 100, failed: 57.14 },
+    keepsFinishedAttempt: true,
 
     /** Adds a package. `popup` opens it in a new window. */
     importPackage(zip, { name, popup = false }) {
@@ -79,10 +80,10 @@ export const moodle = {
                 type: row.type,
                 response: row.student_response,
                 result: row.result,
-                pattern: row['correct_responses_0.pattern'],
                 objective: row['objectives_0.id'],
                 time: row.time
             })),
+            patterns: rows(elements, 'interactions').map(row => row['correct_responses_0.pattern']).filter(Boolean),
             objectives: rows(elements, 'objectives').map(row => ({
                 id: row.id, status: row.status, score: row['score.raw']
             }))
