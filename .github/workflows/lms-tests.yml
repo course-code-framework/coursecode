@@ -24,7 +24,7 @@ on:
       - 'template/vite.config.js'
       - 'package-lock.json'
   push:
-    branches: [main, test/real-lms-scorm]
+    branches: [main]
     paths: *paths
   schedule:
     - cron: '23 4 * * *'
