@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 ### Added
 - **Assessment explanations:** Set `resultsDisplay.showExplanations: true` and give questions an `explanation` to show it under each question on the results screen. Questions without one use their `feedback.correct` / `feedback.incorrect` message. It's off by default. Explanations only appear in the per-question list (`showQuestions`), and a wrong answer's explanation only appears when `showIncorrectAnswers` is on, so they never reveal an answer you've chosen to hide. They're shown as plain text and nothing extra is saved to the LMS.
 - **Drag-and-drop marks misplaced cards:** After Check Answer, practice drag-and-drop questions mark each card that's in the wrong zone with a ✗ icon, a dashed border and screen-reader text, alongside the score or your custom `feedback.incorrect` message. Moving or removing a card clears its mark and Reset clears them all. Assessment questions never show these marks, and scoring and what's saved to the LMS are unchanged.
