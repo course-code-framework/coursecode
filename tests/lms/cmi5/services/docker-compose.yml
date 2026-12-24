@@ -32,7 +32,8 @@ services:
         ENV NODE_ENV=production
         WORKDIR /usr/src/app
         COPY --chown=node:node service/package.json service/package-lock.json ./
-        RUN npm ci --omit=dev --no-audit --no-fund
+        # Not npm ci: at this commit the lock file is behind package.json
+        RUN npm install --omit=dev --no-audit --no-fund
         COPY --chown=node:node service ./
         COPY --chown=node:node migrations ./migrations
         RUN rm -f node_modules.tar.gz && mkdir -p var/content && chown -R node:node var
