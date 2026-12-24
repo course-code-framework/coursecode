@@ -6,7 +6,7 @@ database records with what the learner did. The `LMS Tests` workflow runs them; 
 | LMS | Format | Notes |
 |-----|--------|-------|
 | Moodle 5.3 | SCORM 1.2 | Twice: default settings, and SCORM 1.2 standard mode (4,096-character `suspend_data`). Moodle doesn't support SCORM 2004. |
-| ILIAS 11 | SCORM 2004 4th Edition | |
+| ILIAS 11 | SCORM 2004 4th Edition | Has a known problem, see below |
 
 ## Run them
 
@@ -29,6 +29,13 @@ docker compose --file tests/lms/moodle/compose.yml down --volumes
 Screenshots, the browser log and the packages of failed tests are in `tests/lms/.work`, and in the artifacts of the
 workflow run.
 
+## Known problem
+
+One ILIAS test is marked `it.fails`: "keeps a pass when the learner opens the course again". Complete & Exit reports a
+normal exit, which ends a SCORM 2004 attempt. ILIAS then starts the next visit from nothing, so a learner who only looks
+at a passed course goes back to "in progress". When the course no longer does this, the test turns red: set
+`keepsFinishedAttempt` in `lib/ilias.js` to `true`.
+
 ## Layout
 
 | Path | Purpose |
@@ -42,5 +49,5 @@ workflow run.
 | `lib/expected.js` | What each format should hold for the course |
 | `scorm.lms.test.js` | The scenarios |
 
-To add an LMS, write its `install.sh`, `cli/` and adapter, and add it to `lms` in `scorm.lms.test.js` and to the
+cmi5 is tested apart, in `cmi5/`. To add an LMS, write its `install.sh`, `cli/` and adapter, and add it to `lms` in `scorm.lms.test.js` and to the
 matrix in `.github/workflows/lms-tests.yml`. `records()` returns the same fields for every LMS.
