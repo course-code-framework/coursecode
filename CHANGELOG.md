@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-24
+
+Courses are now tested in real Moodle and ILIAS sites and a real cmi5 player. Most fixes below come from those tests. Exported courses need a rebuild to get them.
+
 ### Fixed
 **Proxy packages** (rebuild the course and re-upload every proxy package)
-- **Packages start again:** The bundled `pipwerks.js` could not run in a browser, so the course never connected to the LMS.
+- **Packages now start:** The bundled `pipwerks.js` could not run in a browser, so the course never connected to the LMS.
 - **Closing the window** keeps the last changes, the browser's Back button starts a new session, and no session ends without a status.
 - **Course not loading:** The package offers "Try again", and calls wait up to 30 seconds for a slow LMS.
 
