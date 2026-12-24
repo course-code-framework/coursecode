@@ -20,6 +20,7 @@ import {
     expandScorm12DietState,
     encodeScorm12SuspendStateWithinLimit,
     decodeScorm12SuspendState,
+    formatScorm12Comment,
     joinScorm12Comments,
     SUSPEND_DATA_OVERFLOW
 } from './scorm-12-driver.js';
@@ -430,8 +431,8 @@ export class ProxyDriver {
     async _sendScorm12Comment({ text }) {
         const read = async () => String(await this._sendMessage('GetValue', 'cmi.comments') || '');
         const previous = await read();
-        await this._setOptionalValue('cmi.comments', joinScorm12Comments('', text));
-        // Some LMSs append each write and others replace the field
+        await this._setOptionalValue('cmi.comments', formatScorm12Comment(previous, text));
+        // Some LMSs replace the field instead of appending to it
         if (previous && !(await read()).includes(previous)) {
             await this._setOptionalValue('cmi.comments', joinScorm12Comments(previous, text));
         }

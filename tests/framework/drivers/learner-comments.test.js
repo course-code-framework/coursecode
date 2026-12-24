@@ -39,7 +39,7 @@ function createLms({ append = false, reject = false } = {}) {
         },
         set(key, value) {
             if (reject) return false;
-            data[key] = append && key === 'cmi.comments' && data[key] ? `${data[key]}\n${value}` : value;
+            data[key] = append && key === 'cmi.comments' && data[key] ? data[key] + value : value;
             return true;
         }
     };
