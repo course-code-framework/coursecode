@@ -125,7 +125,7 @@ describe('leaving partway and resuming', () => {
         await course.page.reload();
         // The launch URL can be used once (cmi5 8.2.3)
         learner.expectRefused = ({ status, method }) => status === 401 && method === 'GET';
-        await course.waitForText('launch the course again');
+        await course.waitForText('return to the learning management system to resume');
 
         course = await learner.launch();
         expect(await course.slide()).toBe('practice');

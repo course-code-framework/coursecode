@@ -25,8 +25,16 @@ export class Player {
         return request(`${API}/course`, { method: 'POST', headers: { ...this.headers, 'content-type': 'application/zip' }, body: zip });
     }
 
-    register(courseId, actor) {
-        return this._post('/registration', { courseId, actor });
+    /**
+     * The player looks registrations up with `WHERE id = :code OR code = :code`,
+     * and MySQL reads the code "7b33..." as the id 7: another learner's
+     * registration. Only a code that starts with a letter is safe.
+     */
+    async register(courseId, actor) {
+        for (;;) {
+            const registration = await this._post('/registration', { courseId, actor });
+            if (/^[a-f]/.test(registration.code)) return registration;
+        }
     }
 
     /** launchMode is left out to let the player choose. */

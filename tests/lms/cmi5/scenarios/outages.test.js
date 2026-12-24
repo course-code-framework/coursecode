@@ -4,7 +4,7 @@ import { useLearners } from '../lib/learner.mjs';
 import { endOutage, startOutage } from '../lib/records.mjs';
 
 const enroll = useLearners();
-const isOutage = ({ status, verbs }) => [500, 502, 503].includes(status) && Boolean(verbs);
+const isOutage = ({ status, verbs }) => [500, 502, 503, 504].includes(status) && Boolean(verbs);
 const PASSED = ['launched', 'initialized', 'completed', 'satisfied', 'passed', 'terminated'];
 const NOTICE = 'your result has not reached your learning platform yet';
 

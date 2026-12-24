@@ -102,6 +102,26 @@ describe('scored course (moveOn Completed)', () => {
         expect(session.find('passed').result.score).toEqual({ scaled: 0.8 });
     });
 
+    it('Restart Course after three failed attempts: returns to the LMS, and the next launch starts over', async () => {
+        const learner = await enroll();
+        let course = await learner.launch();
+        await course.goAndTakeExam(1);
+        await course.retakeExam(1);
+        await course.retakeExam(1);
+        await course.click('assessment-restart-course');
+        await course.click('modal-restart-confirm');
+        await course.waitForReturn();
+
+        course = await learner.launch();
+        expect(await course.slide()).toBe('welcome');
+        await course.goAndTakeExam(5);
+        await course.waitForText('Passed');
+        await course.exit();
+        const { sessions, au } = await learner.record();
+        expect(sessions[1].verbs).toEqual([...START, 'passed', 'terminated']);
+        expect(au).toMatchObject({ isCompleted: 1, isPassed: 1 });
+    });
+
     it('keeps the result when the tab is closed right after Submit', async () => {
         const learner = await enroll();
         let course = await learner.launch();

@@ -3,7 +3,7 @@ const { AssessmentManager } = CourseCode;
 export const config = {
     id: 'exam',
     title: 'Exam',
-    settings: { passingScore: 60, allowRetake: true, randomizeQuestions: false, randomizeOnRetake: false },
+    settings: { passingScore: 60, allowRetake: true, attemptsBeforeRestart: 3, randomizeQuestions: false, randomizeOnRetake: false },
     completionRequirements: { requireSubmission: true, requirePass: true, blockNavigation: false }
 };
 

@@ -182,7 +182,7 @@ export class CourseWindow {
     async confirmExit({ comment, stars } = {}) {
         await this._click('#exitBtn:not([disabled])');
         const confirm = await this.page.waitForSelector(`${testId('modal-exit-confirm')}, ${testId('modal-complete-confirm')}`, { visible: true });
-        if (stars) await this._click(`#completion-rating-container label:has(input[value="${stars}"])`);
+        if (stars) await this._click(`#completion-rating-container input[value="${stars}"]`);
         if (comment) await this.type('completion-comments', comment);
         await this.click(await confirm.evaluate(element => element.dataset.testid));
     }
