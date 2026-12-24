@@ -15,6 +15,7 @@
 
 import { eventBus } from '../core/event-bus.js';
 import { logger } from '../utilities/logger.js';
+import { createUuid } from '../utilities/utilities.js';
 
 const RETRY_QUEUE_LIMIT = 50;
 const MAX_SEND_ATTEMPTS = 5;
@@ -31,12 +32,6 @@ function toSuccess(result) {
     if (result === 'correct') return true;
     if (result === 'incorrect' || result === 'wrong') return false;
     return undefined;
-}
-
-function createStatementId() {
-    return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : undefined;
 }
 
 /**
@@ -219,8 +214,8 @@ class XapiStatementService {
 
         await this._send('sendCommentStatement', {
             text: comment.text,
-            location: comment.location || undefined,
-            timestamp: comment.timestamp
+            location: comment.location || undefined
+            // Not comment.timestamp: it is in SCORM's format, without a time zone
         }, 'comment statement');
     }
 
@@ -360,7 +355,7 @@ class XapiStatementService {
             payload: {
                 ...payload,
                 timestamp: payload.timestamp || new Date().toISOString(),
-                statementId: payload.statementId || createStatementId()
+                statementId: payload.statementId || createUuid()
             }
         };
         const attempt = this._attempt(entry);

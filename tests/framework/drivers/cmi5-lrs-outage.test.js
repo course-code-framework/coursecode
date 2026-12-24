@@ -209,7 +209,7 @@ describe('LRS refuses outcome statements', () => {
 describe('Failed is reported by every session with a failed attempt', () => {
     async function session(lms, act = () => {}) {
         const current = await launch(lms);
-        act();
+        await act();
         expect(await settle(stateManager.exitCourseWithSuspend())).toEqual({ value: true });
         return current.session;
     }
@@ -220,6 +220,16 @@ describe('Failed is reported by every session with a failed attempt', () => {
         expect(await session(lms, () => attempt(0.5, 'failed'))).toEqual(['failed:0.5', 'terminated']);
         // An identical score is still a new attempt
         expect(await session(lms, () => attempt(0.5, 'failed'))).toEqual(['failed:0.5', 'terminated']);
+    });
+
+    it('reports it before a course restart erases it, and the next session can pass', async () => {
+        const lms = createLms();
+        const failing = await session(lms, async () => {
+            attempt(0.4, 'failed');
+            await stateManager.clearAllData();
+        });
+        expect(failing).toEqual(['failed:0.4', 'terminated']);
+        expect(await session(lms, () => attempt(0.9, 'passed'))).toEqual(['passed:0.9', 'terminated']);
     });
 
     it('counts a submitted assessment in a course without scoring', async () => {
