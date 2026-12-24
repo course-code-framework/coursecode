@@ -18,8 +18,14 @@ export async function readStatements(registration) {
 /** What the course sent to the player, with the player's answers. */
 export const readCourseRequests = registration => request(`${EDGE_URL}/__recorder/requests?registration=${registration}`);
 
-/** Makes the LRS fail for one registration. See services/recorder.mjs for the modes. */
-export const startOutage = (registration, outage) => request(`${GATE_URL}/__recorder/outage/${registration}`, {
-    method: 'PUT', body: JSON.stringify(outage)
-});
-export const endOutage = registration => request(`${GATE_URL}/__recorder/outage/${registration}`, { method: 'DELETE' });
+/**
+ * Makes the LRS fail for one registration. See services/recorder.mjs for the
+ * modes. "hang" is in front of the player: while the player itself waits for
+ * the LRS, it locks tables and keeps the learners of other tests waiting too.
+ */
+export const startOutage = (registration, outage) => request(
+    `${outage.mode === 'hang' ? EDGE_URL : GATE_URL}/__recorder/outage/${registration}`,
+    { method: 'PUT', body: JSON.stringify(outage) }
+);
+export const endOutage = registration => Promise.all([EDGE_URL, GATE_URL].map(url =>
+    request(`${url}/__recorder/outage/${registration}`, { method: 'DELETE' })));
