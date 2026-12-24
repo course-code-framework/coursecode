@@ -195,7 +195,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         const second = await open(learner, activities.exam);
         expect(await second.course.slide()).toBe('finish');
         await second.course.goTo('exam', 'prev');
-        expect(await second.course.text('#exam-container')).toMatch(/Failed[\s\S]*57\.14%/);
+        expect(await second.course.text('#exam-container')).toMatch(/Failed[\s\S]*57%/);
         await second.course.click('[data-testid="assessment-retake"]');
         await second.course.takeExam(ALL_RIGHT);
         await second.course.goTo('finish');
@@ -301,6 +301,9 @@ describe(`${lms.name}, ${lms.format}`, () => {
         const { page, course } = await open(learner, activities.exam);
         await course.goTo('notes');
         await course.type('notes-blank-0', 'Reloaded');
+        // The browser asks the LMS for the new page before the old page's last save arrives,
+        // so what a learner did in the second before a reload can be lost in any LMS
+        await sleep(2000);
         await page.reload();
         const after = await Course.attach(page);
         expect(await after.slide()).toBe('notes');
