@@ -42,7 +42,7 @@ function lint(slide, config = {}) {
 const slideWith = html => `export const slide = { render() { const el = document.createElement('div'); el.innerHTML = \`${html}\`; return el; } };\n`;
 const assessmentWith = (settings, extra = '') => `
 export const config = { id: 'one', ${extra} settings: ${settings} };
-const questions = [{ id: 'q1', type: 'true-false', prompt: 'P', correctAnswer: true }];
+const questions = [{ id: 'q1', type: 'true-false', prompt: 'P', weight: 1, correctAnswer: true }];
 export const slide = { assessmentId: config.id, render() { return createAssessment({ ...config, questions }); } };
 `;
 
@@ -58,6 +58,20 @@ describe('coursecode lint', () => {
         write('course/components/info-box.js', 'export const schema = { type: \'info-box\' };\nexport const styles = `.info-box-note { color: red; }`;\n');
         write('course/slides/one.js', slideWith('<div class="info-box-note">x</div>'));
         expect((await lint()).warnings).toEqual([]);
+    });
+
+    it('checks slideVideoComplete against the videos on the slide', async () => {
+        const video = src => `<div data-component="video-player" data-video-id="v${src.length}" data-video-src="${src}"></div>`;
+        const external = video('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+        const engagement = { required: true, requirements: [{ type: 'slideVideoComplete' }] };
+        const lintVideos = async html => {
+            write('course/slides/one.js', slideWith(html));
+            const { errors, warnings } = await lint({ engagement });
+            return [...errors, ...warnings].filter(message => message.includes('slideVideoComplete'));
+        };
+        expect(await lintVideos(external + video('https://cdn.example.com/a.mp4'))).toEqual([]);
+        expect(await lintVideos(external)).toEqual([expect.stringContaining('only YouTube or Vimeo')]);
+        expect(await lintVideos('<p>x</p>')).toEqual([expect.stringContaining('no video-player component')]);
     });
 
     it('accepts percent-encoded asset paths', async () => {
@@ -91,6 +105,36 @@ describe('coursecode lint', () => {
 
     it('does not guess about assessment settings it cannot read', async () => {
         write('course/slides/one.js', assessmentWith('{ passingScore: getScore(), attemptsBeforeRemedial: 1, remedialSlideIds: getSlides() }', 'assessmentObjective: null,'));
+        expect((await lint({ type: 'assessment' })).errors).toEqual([]);
+    });
+
+    const question = extra => `{ id: 'q1', type: 'true-false', prompt: 'P', correctAnswer: true${extra} }`;
+    const exam = (config, body) => `
+import { shared, makeQuestions } from './shared.js';
+export const config = { id: 'one', assessmentObjective: null, settings: {}${config} };
+export const slide = { assessmentId: config.id, render() { ${body} } };
+`;
+
+    it.each([
+        ['questions defined in render()', '', `const questions = [${question('')}]; return AssessmentManager.createAssessment({ ...config, questions }, {});`, /Question 1 missing required 'weight'/],
+        ['questions in the config', `, questions: [${question(", weight: '2'")}]`, 'return AssessmentManager.createAssessment(config);', /Question 1 weight must be a number, got "2"/],
+        ['question banks', `, questionBanks: [{ id: 'b', selectCount: 1, questions: [${question(', weight: -1')}] }]`, 'return createAssessment(config);', /Bank 1 Question 1 weight must be positive/],
+        ['questions without a type', ', questions: [{ id: \'q1\', prompt: \'P\', weight: 1 }]', 'return createAssessment(config);', /Question 1 missing required 'type'/]
+    ])('checks the weight and fields of %s', async (_name, config, body, message) => {
+        write('course/slides/one.js', exam(config, body));
+        const { errors } = await lint({ type: 'assessment' });
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toMatch(message);
+    });
+
+    it.each([
+        ['a computed weight', `, questions: [${question(', weight: POINTS * 2')}]`, 'return createAssessment(config);'],
+        ['a spread question', `, questions: [{ ...shared, ${question('').slice(2)}, ...shared]`, 'return createAssessment(config);'],
+        ['questions from a function', ', questions: makeQuestions()', 'return createAssessment(config);'],
+        ['weights added later', '', `const questions = [${question('')}]; return createAssessment({ ...config, questions: questions.map(q => ({ ...q, weight: 1 })) });`],
+        ['a bank filled at runtime', ', questionBanks: [{ id: \'b\', selectCount: 5, questions: [...makeQuestions()] }]', 'return createAssessment(config);']
+    ])('does not guess about %s', async (_name, config, body) => {
+        write('course/slides/one.js', exam(config, body));
         expect((await lint({ type: 'assessment' })).errors).toEqual([]);
     });
 

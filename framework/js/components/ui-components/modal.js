@@ -336,10 +336,10 @@ async function loadModalAudio(audio) {
     };
 
     // Already listened to, so 'audio:completed' won't fire again
-    if (audioManager.isAudioCompleted(audioContextId)) trackCompletion();
+    if (audioManager.isAudioCompleted(audioContextId, audio.src)) trackCompletion();
 
-    audioCompletedHandler = ({ contextId }) => {
-        if (contextId === audioContextId) trackCompletion();
+    audioCompletedHandler = ({ contextId, mediaSrc }) => {
+        if (contextId === audioContextId && (mediaSrc === undefined || mediaSrc === audio.src)) trackCompletion();
     };
     eventBus.on('audio:completed', audioCompletedHandler);
 

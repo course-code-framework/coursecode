@@ -20,6 +20,7 @@
 
 import { logger } from '../utilities/logger.js';
 import interactionRegistry from '../managers/interaction-registry.js';
+import { detectExternalVideo } from '../utilities/media-utils.js';
 import { getComponentSchema, getComponentMetadata, isComponentRegistered, getRegisteredComponentTypes } from '../core/component-catalog.js';
 
 import {
@@ -570,7 +571,7 @@ function extractCompleteAssessmentConfig(slideModule, slideId) {
  * @param {array} errors - Array to collect errors
  * @param {array} warnings - Array to collect warnings
  */
-function validateRequirement(slideId, requirement, renderedContent, errors, _warnings) {
+export function validateRequirement(slideId, requirement, renderedContent, errors, _warnings) {
     const type = requirement.type;
 
     // Schema-driven: build reverse map from engagementTracking -> componentType
@@ -653,6 +654,16 @@ function validateRequirement(slideId, requirement, renderedContent, errors, _war
 
         case 'slideAudioComplete':
             break;
+
+        case 'slideVideoComplete': {
+            const videos = [...renderedContent.querySelectorAll('[data-component="video-player"]')];
+            if (videos.length === 0) {
+                errors.push(`Slide "${slideId}" has 'slideVideoComplete' requirement but no video-player component found. Add data-component="video-player" or remove this requirement.`);
+            } else if (videos.every(video => detectExternalVideo(video.dataset.videoSrc))) {
+                errors.push(`Slide "${slideId}" has 'slideVideoComplete' requirement but only YouTube or Vimeo videos, whose playback can't be tracked. Use a video file or another requirement.`);
+            }
+            break;
+        }
 
         case 'audioComplete': {
             if (!requirement.audioId) {

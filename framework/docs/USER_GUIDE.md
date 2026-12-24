@@ -404,14 +404,16 @@ Restart Claude Desktop. You should see a hammer (🔨) icon indicating the MCP t
 npx coursecode preview
 ```
 
-This opens your course in a simulated LMS environment. The preview automatically refreshes when you make changes. When you work with an AI tool, it usually runs this command for you in the background.
+This opens your course in a simulated LMS environment. The preview automatically refreshes when you make changes, and reconnects by itself if the preview is stopped and started again. When you work with an AI tool, it usually runs this command for you in the background.
 
 ### Visual Editing
 
 Click the **Edit Mode** button in the toolbar to enable visual editing. Then:
 
 - Click any text to edit it directly
-- Changes are saved back to your source files
+- Press Enter or click somewhere else to save the change to your source files; press Escape to drop it
+- The page waits for you to finish before it refreshes, and an edit made while the preview is stopped is saved when it is running again
+- If the slide file was changed in the meantime (for example by your AI tool), the edit is refused and your text is shown so you can copy it
 - Toggle edit mode off to test the course normally
 
 ### Configuration Panels
@@ -421,6 +423,8 @@ The preview toolbar gives you access to:
 - **Config Panel**: View and edit course settings, slide properties, and interaction configurations
 - **Content Panel**: See all your course content in one scrollable view
 - **Debug Panel**: Watch what's happening behind the scenes (useful for troubleshooting)
+
+Files you upload in the Catalog panel go to the matching folder under `course/assets/`: `images`, `audio`, `video` (including `.vtt` captions), or `docs` for everything else.
 
 ### Testing Your Course
 
@@ -466,7 +470,9 @@ Interactions give immediate feedback and don't affect the learner's score unless
 Assessments are graded quizzes that determine whether learners pass:
 
 - Questions can be randomized
+- The passing score is 70% unless you set another one
 - Learners can retry (if you allow it)
+- If a learner closes the course partway, their answers are still there when they return
 - The results screen can explain each question (optional; it never reveals an answer you've chosen to hide)
 - Scores are reported to your LMS
 - Can be linked to learning objectives
@@ -505,7 +511,7 @@ Layouts control the overall look and feel of your course. Choose one in your `co
 | **Article** (default) | Text-heavy content, self-paced reading | Minimal header, centered content, floating pill navigation at the bottom |
 | **Traditional** | Structured courses with menus | Full header with course title, collapsible sidebar menu |
 | **Focused** | Distraction-free learning, assessments | No visible header, centered content, floating pill navigation |
-| **Presentation** | Imported PowerPoints, image-based slides | Full viewport, edge-to-edge content, arrow navigation on sides |
+| **Presentation** | Imported PowerPoints, image-based slides | Full viewport, edge-to-edge content, arrow navigation on sides (in a bar below the slide on phones) |
 | **Canvas** | Fully custom experiences | No framework CSS; you bring your own HTML, CSS, and JS |
 
 Tell your AI assistant which layout you want, or just describe the experience ("I want a clean reading experience" → article, "I need a sidebar menu" → traditional).
@@ -567,7 +573,7 @@ Track what learners have accomplished:
 CourseCode can show an end-of-course feedback section in the completion modal. You can enable:
 
 - A 5-star rating
-- A free-text comments field
+- A free-text comments field (your LMS can read the comments with SCORM and cmi5 if it supports them; LTI has no place for them)
 
 Configure this in `course/course-config.js`:
 
@@ -891,6 +897,8 @@ npx coursecode token --add client-a
 npx coursecode token --add client-b
 ```
 
+If a client already has a token, the command stops and changes nothing, because the old token is in packages you have already delivered. Add `--replace` to give the client a new one, then rebuild and resend its package.
+
 These commands create build-time credentials only. Your CDN/backend must validate them before serving `index.html`, JavaScript, or assets. Static hosts without request authorization cannot protect course content.
 
 Then build the proxy or remote package, upload `dist/` to your CDN, and upload the proxy ZIP to each LMS:
@@ -927,7 +935,7 @@ Running `npx coursecode login` displays a URL and a short code in your terminal:
   └─────────────────────────────────────────────────────┘
 ```
 
-Open the URL in any browser, log in with your CourseCode account, and enter the code. The terminal confirms the login automatically, with no redirect back required. The code is valid for 15 minutes and works from any device or browser.
+Open the URL in any browser, log in with your CourseCode account, and enter the code. The terminal confirms the login automatically, with no redirect back required. The code is valid for 15 minutes and works from any device or browser. If your connection drops while the terminal is waiting, it keeps trying until the code expires.
 
 **Deploy flags:**
 

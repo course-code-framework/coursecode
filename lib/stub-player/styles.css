@@ -3,6 +3,7 @@
 @import url('./styles/_header-bar.css');
 @import url('./styles/_debug-panel.css');
 @import url('./styles/_edit-mode.css');
+@import url('./styles/_connection-notice.css');
 
 @import url('./styles/_content-viewer.css');
 @import url('./styles/_config-panel.css');

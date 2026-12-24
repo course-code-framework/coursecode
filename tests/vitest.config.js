@@ -8,7 +8,8 @@ export default defineConfig({
             '@xapi/cmi5': path.resolve('node_modules/@xapi/cmi5/dist/Cmi5.esm.js'),
             // @slides is used by course-helpers.js import.meta.glob — needs resolution
             // even when the module is mocked, Vite's transform plugin still processes it
-            '@slides': path.resolve('template/course/slides')
+            '@slides': path.resolve('template/course/slides'),
+            '@lib': path.resolve('lib')
         }
     },
     test: {

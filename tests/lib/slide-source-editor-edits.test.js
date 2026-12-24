@@ -9,7 +9,7 @@ import path from 'node:path';
 import {
     editAssessmentSetting, editContent, editInteractionField, editInteractionFields, editTag
 } from '../../lib/slide-source-editor.js';
-import { parseElements, resolveElementByPath } from '../../lib/course-parser.js';
+import { getTemplatesVersion, parseElements, resolveElementByPath } from '../../lib/course-parser.js';
 
 const findElementByPath = (html, target) => resolveElementByPath(parseElements(html), target);
 
@@ -153,7 +153,7 @@ describe('assessment settings', () => {
 
 describe('slide markup', () => {
     const markup = html => `export const slide = { render(el) {\n    el.innerHTML = \`${html}\`;\n} };\n`;
-    const edit = (editPath, text, original) => editContent(coursePath, 'intro.js', editPath, text, findElementByPath, original);
+    const edit = (editPath, text, original) => editContent(coursePath, 'intro.js', editPath, text, findElementByPath, { originalText: original });
 
     it.each([
         ['a self-closed SVG shape', '<div class="a"><svg><path d="M0"/><path d="M1" /></svg><p>Old</p></div><p>After</p>', 'a.0/p.0'],
@@ -179,6 +179,53 @@ describe('slide markup', () => {
         writeSlide(source);
         edit('p.0', 'New', 'It`s second');
         expect(read()).toBe(source.replace('It\\`s second', 'New'));
+    });
+
+    describe('with the exact source of the clicked element', () => {
+        const source = 'a.innerHTML = `<p>Same</p>`;\nb.innerHTML = `<p>Same</p><p>Next</p>`;\n';
+        const target = index => ({ originalText: 'Same', editSource: `intro.js#${index}@${getTemplatesVersion(source)}` });
+        beforeEach(() => writeSlide(source));
+
+        it('edits that template although another one looks the same', () => {
+            const { version } = editContent(coursePath, 'wrong-name.js', 'p.0', 'New', findElementByPath, target(1));
+            expect(read()).toBe(source.replace('b.innerHTML = `<p>Same', 'b.innerHTML = `<p>New'));
+            expect(version).toBe(getTemplatesVersion(read()));
+        });
+
+        it('refuses when the templates changed since the page was built, but not for other code', () => {
+            const stale = source.replace('a.innerHTML', 'z.innerHTML = `<p>Added</p>`;\na.innerHTML');
+            writeSlide(stale);
+            expect(() => editContent(coursePath, 'intro.js', 'p.0', 'New', findElementByPath, target(1))).toThrow(/changed since this page was built/);
+            expect(() => editTag(coursePath, 'intro.js', 'p.0', 'h2', '', findElementByPath, target(1))).toThrow(/changed since this page was built/);
+            expect(read()).toBe(stale);
+            writeSlide(`// A comment\n${source}`);
+            editContent(coursePath, 'intro.js', 'p.0', 'New', findElementByPath, target(0));
+            expect(read()).toContain('a.innerHTML = `<p>New');
+        });
+
+        it('stays inside the slides folder', () => {
+            for (const editSource of ['..%2F..%2Fsecret.js#0@abc', '../secret.js#0@abc', 'intro.js', '%#0@a', 7]) {
+                expect(() => editContent(coursePath, 'intro.js', 'p.0', 'New', findElementByPath, { editSource })).toThrow(/Invalid/);
+            }
+        });
+
+        it('reports the paths that a new tag moves', () => {
+            const { movedPaths } = editTag(coursePath, 'intro.js', 'p.0', 'h2', '', findElementByPath, target(1));
+            expect(movedPaths).toEqual({ 'p.0': 'h2.0', 'p.1': 'p.0' });
+        });
+    });
+
+    it('refuses the only match when it does not have the text that was clicked', () => {
+        const source = markup('<p>In the file</p>');
+        writeSlide(source);
+        expect(() => edit('p.0', 'New', 'From another file')).toThrow(/not where the slide file says/);
+        expect(read()).toBe(source);
+    });
+
+    it('leaves classes that scripts added or removed out of a tag edit', () => {
+        writeSlide(markup('<p class="card hidden">Text</p>'));
+        editTag(coursePath, 'intro.js', 'card.0', 'p', 'card active big', findElementByPath, { shownClasses: 'card active' });
+        expect(read()).toBe(markup('<p class="card big hidden">Text</p>'));
     });
 
     it('keeps an icon expression between words', () => {

@@ -93,6 +93,51 @@ describe('external reporter delivery', () => {
         expect(JSON.parse(fetch.mock.calls[1][1].body).message).toBe('second failure');
     });
 
+    describe('when the page closes before the batch is sent', () => {
+        let logger;
+        const messages = () => fetch.mock.calls.map(([, init]) => JSON.parse(init.body).message);
+
+        beforeEach(async () => {
+            const { initErrorReporter } = await import('../../../framework/js/utilities/error-reporter.js');
+            ({ logger } = await import('../../../framework/js/utilities/logger.js'));
+            initErrorReporter({ environment: { errorReporting: { endpoint: 'https://worker.example/errors' } } });
+        });
+
+        it('sends queued errors once, with keepalive', async () => {
+            logger.error('last failure');
+            listeners.pagehide();
+            expect(messages()).toEqual(['last failure']);
+            expect(fetch.mock.calls[0][1].keepalive).toBe(true);
+            await vi.advanceTimersByTimeAsync(5000);
+            expect(fetch).toHaveBeenCalledTimes(1);
+        });
+
+        it('sends queued errors when the page is hidden, but not when it is shown', () => {
+            logger.error('last failure');
+            document.visibilityState = 'visible';
+            listeners.visibilitychange();
+            expect(fetch).not.toHaveBeenCalled();
+            document.visibilityState = 'hidden';
+            listeners.visibilitychange();
+            expect(messages()).toEqual(['last failure']);
+        });
+
+        it('sends errors raised by the unload handlers themselves', () => {
+            listeners.pagehide();
+            logger.error('emergency save failed');
+            expect(messages()).toEqual(['emergency save failed']);
+        });
+
+        it('batches again after the page is restored', async () => {
+            listeners.pagehide();
+            listeners.pageshow();
+            logger.error('later failure');
+            expect(fetch).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(messages()).toEqual(['later failure']);
+        });
+    });
+
     it('does not report its own delivery failure', async () => {
         const { initErrorReporter } = await import('../../../framework/js/utilities/error-reporter.js');
         const { logger } = await import('../../../framework/js/utilities/logger.js');

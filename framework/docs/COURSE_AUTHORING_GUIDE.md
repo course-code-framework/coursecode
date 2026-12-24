@@ -173,7 +173,7 @@ To include the `/docs` folder in your repository, comment out `course-preview/` 
 - **URL parameters**: `?skipGating=true`, `?learnerPreview=true`, and in the live preview `?debug=true` (exported previews have no Debug panel)
 - **MCP automation**: `coursecode mcp` starts an MCP server that connects to the preview for AI-controlled testing
 
-Live preview includes **automatic live reload**: when you save a file, Vite rebuilds and the course iframe refreshes automatically (stub LMS state is preserved).
+Live preview includes **automatic live reload**: when you save a file, Vite rebuilds and the course iframe refreshes automatically (stub LMS state is preserved). If the preview server is restarted, the open page reconnects and reloads by itself. A reload waits while you are editing in the preview.
 
 ### Learner Preview
 
@@ -325,7 +325,8 @@ accessControl: {
 **Generate tokens:**
 ```bash
 coursecode token                  # Generate random token
-coursecode token --add acme-corp  # Store token in .coursecode/access-control.json
+coursecode token --add acme-corp  # Store token in .coursecode/access-control.json; refuses if the client has one
+coursecode token --add acme-corp --replace  # Replace the client's token
 ```
 
 **Build:**
@@ -485,11 +486,13 @@ Native HTML5, YouTube, or Vimeo:
 </div>
 ```
 
-Gate with: `{ type: 'videoComplete', videoId: 'intro-video' }`
+Gate with: `{ type: 'videoComplete', videoId: 'intro-video' }`, or `{ type: 'slideVideoComplete' }` for every video on the slide.
 
 `data-video-captions` takes a WebVTT file. Captions are on at first, and a CC button turns them off.
 
-> **Note:** External videos (YouTube/Vimeo) don't support progress tracking or completion gating.
+> **Note:** External videos (YouTube/Vimeo) don't support progress tracking or completion gating. `slideVideoComplete` doesn't wait for them, so the slide needs at least one video file.
+
+Give each audio or video file its own ID. If an ID is reused for a different file, or you change the file under an ID, the new file starts with no progress. Slides the learner already completed stay complete.
 
 ### Automated Narration Generation
 
@@ -639,7 +642,7 @@ createNumericQuestion({
   placeholder: 'Enter number...', units: 'items'
 });
 
-// Range-based (set only `min` or only `max` for "at least" / "at most")
+// Range-based, inclusive (set only `min` or only `max` for "at least" / "at most")
 createNumericQuestion({
   id: 'num2', prompt: 'Enter a number between 10 and 20:',
   correctRange: { min: 10, max: 20 }
@@ -753,13 +756,17 @@ export const config = {
   id: 'final-exam',
   assessmentObjective: 'obj-final-exam-passed',  // Auto-updates objective (null for none)
   settings: {
-    passingScore: 80,
+    passingScore: 80,           // Percentage; 70 if left out
     randomizeQuestions: true,
     randomizeOnRetake: true,
     allowUnansweredSubmission: true
   }
 };
 ```
+
+**Question weights**: every assessment question needs a `weight` greater than 0. The score is the weight of the correct answers divided by the total, so use `weight: 1` for all when they count equally. `coursecode lint` reports a missing or invalid weight.
+
+**Unsubmitted answers**: if the learner closes the course mid-question, what they entered is there when they come back. Nothing is scored or reported until they submit. Practice questions work the same way.
 
 **Features**: Question banks, randomization, progressive intervention, auto-linked objectives.
 
@@ -1112,12 +1119,14 @@ Set `layout` in `course-config.js` to change the overall page structure:
 | `article` (default) | Minimal | Hidden | Floating pill | Documentation-style |
 | `traditional` | Full | Toggle | Standard footer | Traditional courses |
 | `focused` | Hidden | Hidden | Floating pill | Single-screen immersive content (no scrolling) |
-| `presentation` | Hidden | Hidden | Edge arrows | Slideshows |
+| `presentation` | Hidden | Hidden | Edge arrows (a bottom bar on phones) | Slideshows |
 | `canvas` | Hidden | Hidden | None (opt-in) | Custom HTML/CSS/JS with full LMS infrastructure |
 
 > **Note:** The `focused` and `presentation` layouts are designed for viewport-fit content that doesn't scroll. Content is vertically centered within the viewport. Use `article` if your slides need scrolling.
 
 > **Note:** The `canvas` layout provides zero framework CSS opinions. Authors bring their own HTML/CSS/JS and get full access to LMS drivers, tracking, engagement, and navigation via `window.CourseCode` and `course-config.js`. Opt back in to nav UI via `navigation.sidebar.enabled` or `navigation.footer.enabled`.
+
+> **Exit button:** Exit is in the sidebar or, for `article`, the header's settings menu. When those are turned off or can't be opened, the footer shows it instead (in `presentation`: the top-right corner, or the bottom bar on phones). `traditional` always shows it in the footer, except on phones, where it is in the settings menu. `canvas` shows no navigation, so provide your own exit or turn on the sidebar or footer.
 
 ```javascript
 layout: 'article',  // Modern web-page feel
@@ -1412,6 +1421,8 @@ engagement: {
     { type: 'slideAudioComplete' },
     { type: 'audioComplete', audioId: 'my-audio' },
     { type: 'modalAudioComplete', modalId: 'my-modal' },
+    { type: 'videoComplete', videoId: 'my-video' },
+    { type: 'slideVideoComplete' },  // every video file on the slide
     { type: 'flag', key: 'custom-step-complete', equals: true },
     { type: 'allFlags', flags: ['step1', 'step2', 'step3'] }
   ]
@@ -1853,7 +1864,16 @@ completion: {
 | Input | SCORM Storage | Details |
 |-------|---------------|---------|
 | Star rating | `cmi.interactions.n.*` | Likert interaction with id `'course-rating'` |
-| Comment | `cmi.comments_from_learner.n.*` | With location `'course-completion'` |
+| Comment | See below | With location `'course-completion'` |
+
+Comments are always saved with the course's own state. Where the LMS can read them depends on the format:
+
+| Format | Comment is sent as |
+|--------|--------------------|
+| SCORM 2004 | `cmi.comments_from_learner.n.*` (up to 4,000 characters each) |
+| SCORM 1.2 | `cmi.comments`, if the LMS supports this optional field (4,096 characters for all comments together) |
+| cmi5 | An xAPI `commented` statement in the LRS |
+| LTI | Not sent. LTI grade passback has no field for learner comments. |
 
 Set both to `false` for a simple "Congratulations" message without feedback collection.
 

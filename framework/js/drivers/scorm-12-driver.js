@@ -218,6 +218,14 @@ function decodeScorm12SuspendState(value) {
 // SCORM 1.2 Driver Class (using pipwerks)
 // =============================================================================
 
+const SCORM12_COMMENTS_LIMIT = 4096;
+
+/** Adds a comment after the earlier ones, dropping the oldest text over the limit. */
+export function joinScorm12Comments(previous, text) {
+    const joined = previous ? `${previous}\n${text}` : text;
+    return previous ? joined.slice(-SCORM12_COMMENTS_LIMIT) : joined.slice(0, SCORM12_COMMENTS_LIMIT);
+}
+
 export class Scorm12Driver extends ScormDriverBase {
     constructor() {
         super();
@@ -240,6 +248,7 @@ export class Scorm12Driver extends ScormDriverBase {
         this._objectivesCount = 0;
         this._supportsObjectives = false;
         this._supportsInteractions = false;
+        this._supportsComments = false;
         this._scoreChildren = new Set(['raw']);
     }
 
@@ -255,7 +264,7 @@ export class Scorm12Driver extends ScormDriverBase {
         return {
             supportsObjectives: this._supportsObjectives,
             supportsInteractions: this._supportsInteractions,
-            supportsComments: false,   // SCORM 1.2 comments are read-only
+            supportsComments: this._supportsComments,
             supportsEmergencySave: true,
             maxSuspendDataBytes: 4096,
             asyncCommit: false
@@ -445,7 +454,15 @@ export class Scorm12Driver extends ScormDriverBase {
                     ? item.pattern
                     : item;
                 if (patternValue === '') return;
-                this._rawSet(`cmi.interactions.${index}.correct_responses.${patternIndex}.pattern`, patternValue);
+                // The pattern is reference data: an LMS that refuses its syntax
+                // must not cost the learner's response and result.
+                try {
+                    this._rawSet(`cmi.interactions.${index}.correct_responses.${patternIndex}.pattern`, patternValue);
+                } catch (error) {
+                    logger.warn(`[Scorm12Driver] LMS refused the correct-response pattern for interaction "${interaction.id}"`, {
+                        domain: 'scorm', operation: 'reportInteraction', pattern: patternValue, error: error.message
+                    });
+                }
             });
         }
 
@@ -461,6 +478,32 @@ export class Scorm12Driver extends ScormDriverBase {
         const result = { ...interaction, _index: index };
         logger.debug(`[Scorm12Driver] Appended interaction "${interaction.id}" at index ${index}`);
         return result;
+    }
+
+    /**
+     * Writes a learner comment to cmi.comments, an optional SCORM 1.2 element.
+     * The comment is already in the course state, so an LMS that refuses it
+     * only costs the copy.
+     * @param {{ text: string }} comment
+     */
+    reportComment({ text }) {
+        if (!this._supportsComments) {
+            logger.debug('[Scorm12Driver] LMS does not support cmi.comments; the comment is kept in suspend_data only');
+            return;
+        }
+        try {
+            const previous = this._rawGet('cmi.comments');
+            const comment = joinScorm12Comments('', text);
+            this._rawSet('cmi.comments', comment);
+            // Some LMSs append each write and others replace the field
+            if (previous && !this._rawGet('cmi.comments').includes(previous)) {
+                this._rawSet('cmi.comments', joinScorm12Comments(previous, text));
+            }
+        } catch (error) {
+            logger.warn('[Scorm12Driver] LMS did not accept a learner comment', {
+                domain: 'scorm', operation: 'reportComment', error: error.message
+            });
+        }
     }
 
     setExitMode(mode) {
@@ -565,6 +608,7 @@ export class Scorm12Driver extends ScormDriverBase {
         const topLevelChildren = this._readChildren('cmi._children');
         this._supportsObjectives = topLevelChildren.has('objectives');
         this._supportsInteractions = topLevelChildren.has('interactions');
+        this._supportsComments = topLevelChildren.has('comments');
 
         // Read interactions count for append tracking
         try {

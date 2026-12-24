@@ -570,6 +570,22 @@
   padding: var(--space-2) var(--space-4);
 }
 
+/* Icon-only exit on small screens so the floating pill fits. font-size hides the
+   label visually and keeps it as the button's accessible name. */
+html.bp-max-mobile-landscape:is([data-layout="article"], [data-layout="focused"]) footer #exitBtn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  gap: 0;
+  font-size: 0;
+}
+
+html.bp-max-mobile-landscape:is([data-layout="article"], [data-layout="focused"]) footer #exitBtn>svg {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
 /* Disable hover lift effect - keep compact buttons stable */
 [data-layout="article"] footer #prevBtn:hover:not(:disabled),
 [data-layout="article"] footer #nextBtn:hover:not(:disabled),
@@ -678,7 +694,8 @@ html.bp-max-mobile-landscape[data-layout="article"] footer #nextBtn>svg {
    ----------------------------------------------------------------------------- */
 
 [data-layout="presentation"] #prevBtn,
-[data-layout="presentation"] #nextBtn {
+[data-layout="presentation"] #nextBtn,
+[data-layout="presentation"] footer #exitBtn {
   pointer-events: auto;
   border-radius: var(--radius-full);
   width: var(--nav-edge-control-size);
@@ -700,7 +717,8 @@ html.bp-max-mobile-landscape[data-layout="article"] footer #nextBtn>svg {
 }
 
 [data-layout="presentation"] #prevBtn:hover:not(:disabled),
-[data-layout="presentation"] #nextBtn:hover:not(:disabled) {
+[data-layout="presentation"] #nextBtn:hover:not(:disabled),
+[data-layout="presentation"] footer #exitBtn:hover:not(:disabled) {
   opacity: 1;
   transform: scale(var(--nav-edge-hover-scale));
   background: var(--nav-edge-bg-hover);
@@ -708,12 +726,14 @@ html.bp-max-mobile-landscape[data-layout="article"] footer #nextBtn>svg {
 }
 
 [data-layout="presentation"] #prevBtn:active:not(:disabled),
-[data-layout="presentation"] #nextBtn:active:not(:disabled) {
+[data-layout="presentation"] #nextBtn:active:not(:disabled),
+[data-layout="presentation"] footer #exitBtn:active:not(:disabled) {
   transform: scale(var(--nav-edge-active-scale));
 }
 
 [data-layout="presentation"] #prevBtn:disabled,
-[data-layout="presentation"] #nextBtn:disabled {
+[data-layout="presentation"] #nextBtn:disabled,
+[data-layout="presentation"] footer #exitBtn:disabled {
   opacity: var(--nav-btn-edge-opacity-disabled);
   background: var(--nav-btn-disabled-bg);
   border-color: var(--nav-btn-disabled-border);
@@ -722,7 +742,8 @@ html.bp-max-mobile-landscape[data-layout="article"] footer #nextBtn>svg {
 }
 
 [data-layout="presentation"] #prevBtn>svg,
-[data-layout="presentation"] #nextBtn>svg {
+[data-layout="presentation"] #nextBtn>svg,
+[data-layout="presentation"] footer #exitBtn>svg {
   display: block;
   font-size: var(--font-size-2xl);
   color: currentColor;
@@ -734,7 +755,8 @@ html.bp-max-mobile-landscape[data-layout="article"] footer #nextBtn>svg {
 }
 
 [data-layout="presentation"] #prevBtn:focus-visible,
-[data-layout="presentation"] #nextBtn:focus-visible {
+[data-layout="presentation"] #nextBtn:focus-visible,
+[data-layout="presentation"] footer #exitBtn:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
   box-shadow: var(--nav-edge-shadow-hover);
@@ -743,12 +765,14 @@ html.bp-max-mobile-landscape[data-layout="article"] footer #nextBtn>svg {
 @media (prefers-reduced-motion: reduce) {
 
   [data-layout="presentation"] #prevBtn,
-  [data-layout="presentation"] #nextBtn {
+  [data-layout="presentation"] #nextBtn,
+  [data-layout="presentation"] footer #exitBtn {
     transition: none;
   }
 
   [data-layout="presentation"] #prevBtn:hover:not(:disabled),
-  [data-layout="presentation"] #nextBtn:hover:not(:disabled) {
+  [data-layout="presentation"] #nextBtn:hover:not(:disabled),
+  [data-layout="presentation"] footer #exitBtn:hover:not(:disabled) {
     transform: none;
   }
 }

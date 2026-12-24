@@ -17,7 +17,14 @@
  */
 
 import { HttpDriverBase } from './http-driver-base.js';
+import { eventBus } from '../core/event-bus.js';
 import { logger } from '../utilities/logger.js';
+
+// Grade delivery: the grade service must not hold up saving or leaving
+const GRADE_TIMEOUT_MS = 5000;
+const GRADE_RETRY_BASE_MS = 2000;
+const GRADE_RETRY_MAX_MS = 60000;
+const GRADE_EXIT_RETRY_MS = 1000;
 
 // =============================================================================
 // LTI Driver Class
@@ -38,6 +45,9 @@ export class LtiDriver extends HttpDriverBase {
         this._gradeDirty = false;
         this._gradeInFlight = false;
         this._gradeFingerprint = null;
+        this._gradeDelivery = null;
+        this._gradeRetryTimer = null;
+        this._gradeRetryDelayMs = GRADE_RETRY_BASE_MS;
     }
 
     // =========================================================================
@@ -52,7 +62,7 @@ export class LtiDriver extends HttpDriverBase {
         return {
             supportsObjectives: true,    // via suspend_data
             supportsInteractions: true,  // via suspend_data
-            supportsComments: true,      // via suspend_data
+            supportsComments: false,     // AGS has no learner comment field; kept in suspend_data
             supportsEmergencySave: true,
             maxSuspendDataBytes: 0,      // unlimited (host-dependent)
             asyncCommit: true
@@ -133,8 +143,13 @@ export class LtiDriver extends HttpDriverBase {
         }
 
         try {
+            clearTimeout(this._gradeRetryTimer);
+            // Saved first, with the grade marked as pending
             await this._persistState();
-            await this._flushGrade();
+            if (!await this._deliverGrade({ retry: false })) {
+                await new Promise(resolve => setTimeout(resolve, GRADE_EXIT_RETRY_MS));
+                if (!await this._deliverGrade({ retry: false })) eventBus.emit('lms:gradePending', { final: true });
+            }
 
             this._isTerminated = true;
             logger.debug('[LtiDriver] Session terminated');
@@ -149,8 +164,58 @@ export class LtiDriver extends HttpDriverBase {
     async commit() {
         const result = await super.commit();
         if (!result || this._mock) return result;
-        await this._flushGrade();
+        // A waiting retry already owns the pending grade
+        if (!this._gradeRetryTimer) await this._deliverGrade();
         return true;
+    }
+
+    /**
+     * Sends the pending grade without letting the grade service hold up the
+     * session: progress is already saved with the grade marked pending, so a
+     * failure is logged, retried with backoff, and sent again on the next
+     * launch. Without a state endpoint nothing would remember the grade, so
+     * the failure is thrown.
+     * @param {object} [options]
+     * @param {boolean} [options.retry=true] - Schedule another attempt on failure
+     * @returns {Promise<boolean>} False if the grade is still pending
+     */
+    async _deliverGrade({ retry = true } = {}) {
+        // One at a time, so an older grade can't arrive after a newer one
+        while (this._gradeDelivery) await this._gradeDelivery.catch(() => {});
+        this._gradeDelivery = this._flushGrade();
+        try {
+            await this._gradeDelivery;
+            this._gradeRetryDelayMs = GRADE_RETRY_BASE_MS;
+            return true;
+        } catch (error) {
+            // Delivered, but not recorded as delivered: the next save records it
+            if (!this._gradeDirty) {
+                logger.warn('[LtiDriver] Grade sent, but its delivery could not be saved yet', error?.message);
+                if (retry) throw error;
+                return true;
+            }
+            if (!this._stateEndpoint) throw error;
+            logger.error('[LtiDriver] Grade not delivered; it stays pending and will be sent again', {
+                domain: 'lti', operation: 'gradePassback', error: error?.message
+            });
+            if (retry) {
+                eventBus.emit('lms:gradePending', { final: false });
+                this._scheduleGradeRetry();
+            }
+            return false;
+        } finally {
+            this._gradeDelivery = null;
+        }
+    }
+
+    _scheduleGradeRetry() {
+        clearTimeout(this._gradeRetryTimer);
+        this._gradeRetryTimer = setTimeout(() => {
+            this._gradeRetryTimer = null;
+            if (this._isTerminated) return;
+            this._deliverGrade().catch(() => { /* Logged; the next commit saves it */ });
+        }, this._gradeRetryDelayMs);
+        this._gradeRetryDelayMs = Math.min(this._gradeRetryDelayMs * 2, GRADE_RETRY_MAX_MS);
     }
 
     reportScore(score) {
@@ -477,7 +542,7 @@ export class LtiDriver extends HttpDriverBase {
             completionStatus: this._completionStatus,
             successStatus: this._successStatus,
             score: this._score,
-            gradePending: this._gradeDirty,
+            gradePending: this._gradeDirty || this._gradeInFlight,
             gradeFingerprint: this._currentGradeFingerprint()
         };
         this._suspendDataDirty = false;
@@ -535,7 +600,8 @@ export class LtiDriver extends HttpDriverBase {
                 'Content-Type': 'application/vnd.ims.lis.v1.score+json'
             },
             credentials: 'same-origin',
-            body: JSON.stringify(this._buildScorePayload())
+            body: JSON.stringify(this._buildScorePayload()),
+            signal: AbortSignal.timeout?.(GRADE_TIMEOUT_MS)
         });
 
         if (!response.ok) {

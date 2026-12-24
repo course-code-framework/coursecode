@@ -95,6 +95,33 @@ describe('preview routes body limits', () => {
     });
 });
 
+describe('/__lms/configure', () => {
+    it('tells open pages, and a page that has not heard yet cannot undo it', async () => {
+        const announced = [];
+        const lmsStore = createLmsStore();
+        const ctx = { lmsStore, broadcastPreviewState: () => announced.push({ ...lmsStore.settings }) };
+        const post = async (route, body) => {
+            const req = mockReq();
+            const res = mockRes();
+            handleLmsRoutes(ctx, req, res, `/__lms/${route}`);
+            send(req, [JSON.stringify(body)]);
+            await res.finished;
+            return JSON.parse(res.body);
+        };
+        expect(await post('configure', { learnerName: 'Ada', strictMode: true, typo: 1 }))
+            .toEqual({ ok: true, applied: ['learnerName', 'strictMode'] });
+        expect(announced).toEqual([{ learnerName: 'Ada', strictMode: true }]);
+
+        await post('sync', { cmiData: { 'cmi.learner_name': 'Preview User', 'cmi.location': 's2' }, strictMode: false });
+        expect(ctx.lmsStore.cmiData).toEqual({ 'cmi.learner_name': 'Ada', 'cmi.location': 's2' });
+        expect(ctx.lmsStore.strictMode).toBe(true);
+
+        await post('reset', {});
+        expect(ctx.lmsStore.cmiData).toBeNull();
+        expect(announced.at(-1)).toEqual({});
+    });
+});
+
 describe('/__lms CORS', () => {
     it('sends no wildcard Access-Control-Allow-Origin', async () => {
         const store = createLmsStore();

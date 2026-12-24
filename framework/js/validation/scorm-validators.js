@@ -37,6 +37,17 @@ export const SCORM_INTERACTION_RESULTS = [
 // ============================================================================
 
 /**
+ * Formats a numeric correctRange as a correct-response pattern: "4", or
+ * "min[:]max". A side without a limit is left empty but keeps the delimiter
+ * ("5[:]" is 5 or more, "[:]5" is 5 or less); a bare "5" would mean exactly 5.
+ */
+function formatNumericRange({ exact, min, max }) {
+    const text = value => (value === undefined || value === null ? '' : String(value));
+    if (text(exact) !== '') return text(exact);
+    return text(min) === '' && text(max) === '' ? '' : `${text(min)}[:]${text(max)}`;
+}
+
+/**
  * Formats a learner response for SCORM 2004 cmi.interactions.n.learner_response.
  * SCORM 2004 requires specific string formats for each interaction type.
  * 
@@ -46,7 +57,7 @@ export const SCORM_INTERACTION_RESULTS = [
  * - matching: "source1[.]target1[,]source2[.]target2" (pairs with [.] separator)
  * - sequencing: "item1[,]item2[,]item3" (ordered items separated by [,])
  * - fill-in: plain text string
- * - numeric: numeric string
+ * - numeric: numeric string (correct pattern: "4", "1[:]10", "5[:]" or "[:]5")
  * - likert: single character or short identifier
  * - other: any string representation
  * 
@@ -146,60 +157,15 @@ export function formatLearnerResponseForScorm(interactionType, response) {
             return String(response);
 
         case 'numeric':
-            // Numeric string or range object
-            // SCORM 2004 correct_responses format: "value" or "min[:]max"
-            if (typeof response === 'number') {
-                return String(response);
-            }
-            if (typeof response === 'object' && response !== null) {
-                // Handle correctRange object: {exact, min, max}
-                // Try to parse if it's a JSON string representation
-                let rangeObj = response;
-                if (typeof response === 'string') {
-                    try {
-                        rangeObj = JSON.parse(response);
-                    } catch {
-                        return response; // Return as-is if not parseable
-                    }
-                }
-                
-                if (rangeObj.exact !== undefined) {
-                    return String(rangeObj.exact);
-                }
-                if (rangeObj.min !== undefined && rangeObj.max !== undefined) {
-                    return `${rangeObj.min}[:]${rangeObj.max}`;
-                }
-                if (rangeObj.min !== undefined) {
-                    return String(rangeObj.min);
-                }
-                if (rangeObj.max !== undefined) {
-                    return String(rangeObj.max);
-                }
-            }
+            // A number, or a correctRange object as an object or JSON string
             if (typeof response === 'string') {
-                // Try to parse as JSON for correctRange
                 try {
                     const parsed = JSON.parse(response);
-                    if (typeof parsed === 'object' && parsed !== null) {
-                        if (parsed.exact !== undefined) {
-                            return String(parsed.exact);
-                        }
-                        if (parsed.min !== undefined && parsed.max !== undefined) {
-                            return `${parsed.min}[:]${parsed.max}`;
-                        }
-                        if (parsed.min !== undefined) {
-                            return String(parsed.min);
-                        }
-                        if (parsed.max !== undefined) {
-                            return String(parsed.max);
-                        }
-                    }
-                } catch {
-                    // Not JSON, return as-is
-                    return response;
-                }
+                    if (typeof parsed === 'object' && parsed !== null) return formatNumericRange(parsed);
+                } catch { /* Not JSON: already a plain value */ }
+                return response;
             }
-            return String(response);
+            return typeof response === 'object' ? formatNumericRange(response) : String(response);
 
         case 'likert':
             // Single identifier or value

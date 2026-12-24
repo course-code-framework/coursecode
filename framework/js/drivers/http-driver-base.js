@@ -209,14 +209,7 @@ export class HttpDriverBase {
      */
     _terminateMock() {
         this._saveMockState();
-        if (this._completionStatus === 'completed') {
-            this._logMockStatement('completed', { verb: 'completed' });
-        }
-        if (this._successStatus === 'passed') {
-            this._logMockStatement('passed', { verb: 'passed', score: this._score });
-        } else if (this._successStatus === 'failed') {
-            this._logMockStatement('failed', { verb: 'failed', score: this._score });
-        }
+        this._logMockOutcomes();
         this._logMockStatement('terminated', { verb: 'terminated' });
         if (this._devApi) {
             this._devApi.terminate();
@@ -224,6 +217,15 @@ export class HttpDriverBase {
         this._isTerminated = true;
         logger.debug(`[${this.constructor.name}] Mock session terminated`);
         return true;
+    }
+
+    _logMockOutcomes() {
+        if (this._completionStatus === 'completed') {
+            this._logMockStatement('completed', { verb: 'completed' });
+        }
+        if (['passed', 'failed'].includes(this._successStatus)) {
+            this._logMockStatement(this._successStatus, { verb: this._successStatus, score: this._score });
+        }
     }
 
     _logMockStatement(type, data) {

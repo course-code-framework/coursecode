@@ -145,11 +145,6 @@
 
 /* Audio player styling moved to components/audio-player.css - DATA-LAYOUT VARIANTS section */
 
-/* Hide exit button */
-[data-layout="presentation"] .nav-exit-button {
-    display: none !important;
-}
-
 /* Breadcrumbs visibility now controlled by navigation.breadcrumbs.enabled config */
 [data-layout="presentation"] .breadcrumb-nav,
 [data-layout="presentation"] .breadcrumbs {
@@ -174,6 +169,42 @@
         height: auto;
         min-height: 100%;
     }
+}
+
+/* Phones: the controls have their own rows, so the slide gets the full width */
+html.bp-max-mobile-landscape[data-layout="presentation"] .app-body {
+    height: auto;
+    min-height: 0;
+}
+
+html.bp-max-mobile-landscape[data-layout="presentation"] main#content {
+    padding: 0 var(--space-4);
+}
+
+html.bp-max-mobile-landscape[data-layout="presentation"] main#content>section {
+    padding: var(--space-4) 0;
+}
+
+html.bp-max-mobile-landscape[data-layout="presentation"][data-sidebar-enabled="true"]:not([data-header-enabled="false"]) .course-header {
+    position: static;
+    flex-shrink: 0;
+    width: 100%;
+    min-height: 0;
+    height: calc(44px + 2 * var(--space-2) + env(safe-area-inset-top, 0px));
+    padding: 0;
+}
+
+html.bp-max-mobile-landscape[data-layout="presentation"][data-sidebar-enabled="true"] #sidebar-toggle {
+    top: calc(var(--space-2) + env(safe-area-inset-top, 0px));
+    left: calc(var(--space-4) + env(safe-area-inset-left, 0px));
+    width: 44px;
+    height: 44px;
+}
+
+/* Larger screens: narration sits below the slide, not over it */
+html:not(.bp-max-mobile-landscape)[data-layout="presentation"]:has(#audio-player:not([hidden])) main#content {
+    align-self: flex-start;
+    height: calc(100% - 80px);
 }
 
 /* Reduce motion */

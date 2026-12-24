@@ -191,6 +191,11 @@ When using cmi5 format, the framework automatically sends rich xAPI statements:
 | Interaction answered | `answered` | Response, result, duration |
 | Objective updated | `completed`/`passed`/`failed` | Objective ID, score |
 | Assessment submitted | `completed` | Score, pass/fail, duration, attempt# |
+| Learner comment | `commented` | Comment text |
+
+**Passed and Failed:** cmi5 allows one of the two per session, one Passed per registration, and never Failed after Passed. The driver sends Passed as soon as it is earned, and holds Failed until the session ends so a retake in the same session can still pass. Once Passed was sent, a later failing score is not reported; a Passed whose delivery is unconfirmed is sent again instead. Every session with a new failed attempt reports its own Failed. A visit that only re-evaluates the course status reports nothing. Preview follows the same rules.
+
+**LRS outages:** If the LRS refuses or doesn't answer Completed, Passed or Failed, the driver keeps them pending in the saved state, retries with increasing delays (2 seconds up to 60), and emits `lms:gradePending`. Exit makes a last attempt, warns the learner, and lets them leave (the return to the LMS waits 6 seconds so the warning can be read); the next launch sends what is pending. Exit is still blocked when the learner's *state* can't be saved.
 
 **LMS Launch Data:** cmi5 exposes `masteryScore` and `moveOn` from LMS launch parameters. If the LMS sets `masteryScore`, it overrides the course's configured `passingScore` for assessments.
 
@@ -223,7 +228,8 @@ export const courseConfig = {
 **Generate tokens:**
 ```bash
 coursecode token                  # Generate random token
-coursecode token --add acme-corp  # Store client in .coursecode/access-control.json
+coursecode token --add acme-corp  # Store client in .coursecode/access-control.json; fails if it already has a token
+coursecode token --add acme-corp --replace  # New token, also for an existing client (safe default for scripts that rotate)
 ```
 
 **Build outputs:**
@@ -253,6 +259,8 @@ coursecode token --add acme-corp  # Store client in .coursecode/access-control.j
 
 LTI 1.3 requires a trusted server backend. The backend performs OIDC state/nonce, issuer, audience, signature, and deployment validation; holds the tool private key; exchanges OAuth client credentials; persists learner state; and proxies AGS score writes. The browser driver only consumes server-validated launch claims and calls same-origin state/AGS proxy endpoints. Direct browser `id_token` processing is intentionally rejected.
 
+**Grade outages:** If the grade service rejects a score, the driver logs the error, retries with increasing delays (2 seconds up to 60), and marks the grade as pending in the saved state. Exit makes one more attempt, warns the learner that the grade hasn't been delivered (`lms:gradePending`), and lets them leave; the next launch sends the pending grade. Exit is still blocked when the learner's *state* can't be saved.
+
 **Preview mode**: Proxy/remote suffixes are stripped (e.g., `scorm1.2-proxy` → `scorm1.2`) so the stub LMS works normally.
 
 ---
@@ -275,6 +283,12 @@ LTI 1.3 requires a trusted server backend. The backend performs OIDC state/nonce
 **Development & Testing Environment:**
 - Use `npm run preview` for framework development with stub LMS
 - **CRITICAL: Watch Vite Build Warnings!** Errors like "X is not exported by Y" mean code WILL fail at runtime with "(void 0) is not a function". Always check build output for export/import mismatches.
+
+### Preview Server and the Open Page
+
+- **Connection:** `lib/stub-player/live-connection.js` listens to `/__reload` and gets a `preview` event (`serverId`, `courseId`, `build`, `lmsSettings`) on connect, after a build and after a settings change. A new `build` reloads the course frame, a new `serverId` the whole page; both wait for unsaved edits. Saves are repeated until the server answers, with a fresh token from `/__session` after a restart. They are never sent on to another course.
+- **LMS settings for tests:** `POST /__lms/configure` with `learnerId`, `learnerName`, `mode`, `credit` or `strictMode` changes the stub LMS at once, in the open page too, and lasts until `POST /__lms/reset` or a restart. A course reads some of these only when it starts, so reload the page to have it start with them.
+- **Visual editing:** `vite-plugin-content-discovery.js` marks editable elements with `data-edit-path` (position in the template) and, in development builds only, `data-edit-source="<file>#<template>@<version>"`. An edit goes to exactly that template, and is refused when the file's templates no longer have that version. Test it with `tests/e2e/edit-mode.e2e.test.js`, which runs a course of its own (port `E2E_EDIT_PORT`, default 4871).
 
 ---
 
@@ -567,7 +581,7 @@ When cloud meta tags are present, they **always win** — even if `course-config
 | `data-reporter.js` | `environment.dataReporting` | `cc-data-endpoint` | Batched POST (max 100 records per request); `sendBeacon` or keepalive `fetch` on unload | `assessment:submitted`, `objective:updated`, `interaction:recorded`, `course:statusChanged`, `channel:message` |
 | `course-channel.js` | `environment.channel` | `cc-channel-endpoint` + `cc-channel-id` | POST to send, SSE to receive | `channel:message`, `channel:connected`, `channel:disconnected` |
 
-**Error Reporter** — Subscribes to all `*:error` events, deduplicates by domain+operation+message (60s window), POSTs to endpoint. Optional `enableUserReports: true` adds "Report Issue" to settings menu. `submitUserReport()` for programmatic user reports.
+**Error Reporter** — Subscribes to all `*:error` events, deduplicates by domain+operation+message (60s window), POSTs to endpoint. Optional `enableUserReports: true` adds "Report Issue" to settings menu. `submitUserReport()` for programmatic user reports. Errors still queued when the page is hidden or closed are sent at once with a keepalive `fetch`.
 
 **Data Reporter** — Queues assessment/objective/interaction/session/channel records, flushes on batch size (default 10) or timer (default 30s). On page unload it uses `sendBeacon` for same-origin endpoints and keepalive `fetch` otherwise, because browsers block JSON beacons to cross-origin endpoints that allow any origin. Also listens to `course:statusChanged` (queues a `session` record on completion) and `channel:message` (queues a `channel` record). Exposes `CourseCode.reportData(type, data)` for course authors to send custom event types.
 
@@ -703,6 +717,8 @@ Runs **in Node.js** during build (via `vite.framework-dev.config.js` `closeBundl
 **What it checks (no DOM needed):**
 - Course config validation (structure, objectives, gating conditions)
 - `branding.logo`: the same path rules as the runtime header (`framework/js/utilities/brand-logo.js`, `classifyLogoPath()`); unsafe paths and missing files under `course/assets/` are errors, remote `https://` logos a warning
+- Assessment questions: ID, type, a positive number as `weight`, and the answer each type is graded on. Questions that code builds at runtime are left to the runtime linter
+- `slideVideoComplete`: the slide needs a video player with a video file (not only YouTube/Vimeo)
 - CSS class validation via PostCSS — flags hallucinated class names
 - Checkbox option markup: a `.checkbox-option` with an `<input type="checkbox">` needs a sibling `<span class="checkbox-custom">` after the input (warning)
 - Schema-driven requirement validation from source templates
@@ -749,6 +765,8 @@ All slides MUST have `engagement` config in `course-config.js`.
 | `slideAudioComplete` | - | Slide audio config |
 | `audioComplete` | `audioId` | `[data-audio-id]` |
 | `modalAudioComplete` | `modalId` | Modal audio config |
+| `videoComplete` | `videoId` | `[data-video-id]` |
+| `slideVideoComplete` | - | `[data-component="video-player"]` with a video file. Completes when every video file on the slide is complete; YouTube/Vimeo embeds don't count |
 | `flag` | `key`, optional `equals` | flagManager |
 | `allFlags` | `flags` array | flagManager |
 
@@ -1136,8 +1154,10 @@ CSS-only layouts controlled via `data-layout` attribute on `<html>`. Files in `f
 | `traditional.css` | Full header, sidebar toggle |
 | `article.css` | **Default**: Minimal header, centered content, floating pill nav |
 | `focused.css` | Hidden header, centered content, floating pill nav |
-| `presentation.css` | Full viewport, edge arrow navigation |
+| `presentation.css` | Full viewport, edge arrow navigation; below 768px the controls take their own rows (bottom bar, menu button above) so they never cover the slide |
 | `canvas.css` | Zero framework CSS — all styles reverted to browser defaults, author BYOs via `theme.css` |
+
+> **Exit control:** The footer's Exit button may only be hidden by a rule that also requires another exit to be reachable (`data-sidebar-enabled`, `data-header-enabled` on `<html>`). `tests/framework/exit-control-visibility.test.js` checks every layout.
 
 > **Note:** Canvas only strips CSS (`all: revert` on `#slide-container`). All JS infrastructure — navigation, gating, interactions, engagement tracking, and LMS drivers — remains fully functional.
 

@@ -72,6 +72,10 @@ function parseNonNegativeInteger(value) {
  * SCORM 2004 4th Edition Driver
  * Communicates with window.API_1484_11 via the pipwerks SCORM wrapper.
  */
+// Smallest maximums an LMS must accept (RTE 4.2.3)
+export const SCORM2004_COMMENT_LIMIT = 4000;
+export const SCORM2004_COMMENT_LOCATION_LIMIT = 250;
+
 export class Scorm2004Driver extends ScormDriverBase {
     constructor() {
         super();
@@ -397,7 +401,15 @@ export class Scorm2004Driver extends ScormDriverBase {
                 // Likert and survey items have no correct answer; an empty
                 // pattern is invalid and strict LMSs reject it.
                 if (patternValue === '') return;
-                this._setValue(`cmi.interactions.${index}.correct_responses.${patternIndex}.pattern`, patternValue);
+                // The pattern is reference data: an LMS that refuses its syntax
+                // must not cost the learner's response and result.
+                try {
+                    this._setValue(`cmi.interactions.${index}.correct_responses.${patternIndex}.pattern`, patternValue);
+                } catch (error) {
+                    logger.warn(`[Scorm2004Driver] LMS refused the correct-response pattern for interaction "${interaction.id}"`, {
+                        domain: 'scorm', operation: 'reportInteraction', pattern: patternValue, error: error.message
+                    });
+                }
             });
         }
 
@@ -415,6 +427,25 @@ export class Scorm2004Driver extends ScormDriverBase {
 
         logger.debug(`[Scorm2004Driver] Appended interaction "${interaction.id}" at index ${index}`);
         return result;
+    }
+
+    /**
+     * Appends a learner comment to cmi.comments_from_learner. The comment is
+     * already in the course state, so an LMS that refuses it only costs the copy.
+     * @param {{ text: string, location?: string, timestamp?: string }} comment
+     */
+    reportComment({ text, location, timestamp }) {
+        try {
+            const index = parseNonNegativeInteger(this._getValueOptional('cmi.comments_from_learner._count') || '0');
+            const prefix = `cmi.comments_from_learner.${index}`;
+            this._setValue(`${prefix}.comment`, text.slice(0, SCORM2004_COMMENT_LIMIT));
+            if (location) this._setValue(`${prefix}.location`, location.slice(0, SCORM2004_COMMENT_LOCATION_LIMIT));
+            if (timestamp) this._setValue(`${prefix}.timestamp`, timestamp);
+        } catch (error) {
+            logger.warn('[Scorm2004Driver] LMS did not accept a learner comment', {
+                domain: 'scorm', operation: 'reportComment', error: error.message
+            });
+        }
     }
 
     setExitMode(mode) {

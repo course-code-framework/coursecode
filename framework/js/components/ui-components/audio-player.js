@@ -60,7 +60,7 @@ import engagementManager from '../../engagement/engagement-manager.js';
 import * as NavigationState from '../../navigation/NavigationState.js';
 import { logger } from '../../utilities/logger.js';
 import { iconManager } from '../../utilities/icons.js';
-import { normalizeCompletionThreshold } from '../../utilities/media-utils.js';
+import { getSlidePlayerElements, normalizeCompletionThreshold } from '../../utilities/media-utils.js';
 
 
 /** @type {HTMLElement|null} */
@@ -762,8 +762,8 @@ function _updateContainerAudioState(container) {
 // STANDALONE AUDIO PLAYER (data-component="audio-player")
 // =============================================================================
 
-/** @type {Map<string, StandaloneAudioPlayer>} Active standalone player instances */
-const standaloneInstances = new Map();
+/** @type {Set<StandaloneAudioPlayer>} Active standalone player instances (IDs may be reused) */
+const standaloneInstances = new Set();
 
 /**
  * Renders full audio player HTML with progress bar and time display.
@@ -866,14 +866,14 @@ class StandaloneAudioPlayer {
         this._subscribeToAudioEvents();
 
         // Already listened to, so 'audio:completed' won't fire again
-        if (audioManager.isAudioCompleted(this.contextId)) {
+        if (audioManager.isAudioCompleted(this.contextId, this.audioSrc)) {
             this._trackCompletion();
         }
 
         // Sync mute button with current global mute state
         this._setMutedState(audioManager.getState().isMuted);
 
-        standaloneInstances.set(this.audioId, this);
+        standaloneInstances.add(this);
         logger.debug(`[AudioPlayer] Standalone initialized: ${this.audioId}`);
     }
 
@@ -1000,14 +1000,25 @@ class StandaloneAudioPlayer {
 
     _trackCompletion() {
         const currentSlideId = NavigationState.getCurrentSlideId();
-        if (currentSlideId) {
+        if (!currentSlideId) return;
+
+        // Different files sharing an ID on this slide must all be heard
+        const isComplete = getSlidePlayerElements(this.container, 'audio-player')
+            .filter(({ dataset }) => dataset.audioId === this.audioId && dataset.audioSrc)
+            .every(({ dataset }) => audioManager.isAudioCompleted(this.contextId, dataset.audioSrc));
+        if (isComplete) {
             engagementManager.trackStandaloneAudioComplete(currentSlideId, this.audioId);
         }
     }
 
+    /** Whether a manager event or state is about this player's audio. */
+    _isOwnAudio({ contextId, mediaSrc }) {
+        return contextId === this.contextId && (mediaSrc === undefined || mediaSrc === this.audioSrc);
+    }
+
     _subscribeToAudioEvents() {
-        this.eventHandlers.loadStart = ({ contextId }) => {
-            if (contextId === this.contextId) {
+        this.eventHandlers.loadStart = (event) => {
+            if (this._isOwnAudio(event)) {
                 this.isActive = true;
                 this.container.classList.add('audio-player-loading');
                 this._setControlsEnabled(false);
@@ -1017,11 +1028,11 @@ class StandaloneAudioPlayer {
             }
         };
 
-        this.eventHandlers.loaded = ({ contextId, duration }) => {
-            if (contextId === this.contextId) {
+        this.eventHandlers.loaded = (event) => {
+            if (this._isOwnAudio(event)) {
                 this.container.classList.remove('audio-player-loading');
                 this._setControlsEnabled(true);
-                this._updateDuration(duration);
+                this._updateDuration(event.duration);
                 // Sync mute button state with audioManager (mute state persists across slides)
                 this._setMutedState(audioManager.getState().isMuted);
             }
@@ -1032,22 +1043,22 @@ class StandaloneAudioPlayer {
             this._resetUI();
         };
 
-        this.eventHandlers.play = ({ contextId }) => {
-            if (contextId === this.contextId) {
+        this.eventHandlers.play = (event) => {
+            if (this._isOwnAudio(event)) {
                 this._setPlayingState(true);
             } else {
                 this._setPlayingState(false);
             }
         };
 
-        this.eventHandlers.pause = ({ contextId }) => {
-            if (contextId === this.contextId) {
+        this.eventHandlers.pause = (event) => {
+            if (this._isOwnAudio(event)) {
                 this._setPlayingState(false);
             }
         };
 
-        this.eventHandlers.ended = ({ contextId }) => {
-            if (contextId === this.contextId) {
+        this.eventHandlers.ended = (event) => {
+            if (this._isOwnAudio(event)) {
                 this._setPlayingState(false);
                 // Keep progress at 100% - provides completion feedback in course context
             }
@@ -1055,7 +1066,7 @@ class StandaloneAudioPlayer {
 
         this.eventHandlers.progress = ({ position, duration }) => {
             // Only update if this player's audio is active
-            if (this.isActive && audioManager.getState().contextId === this.contextId) {
+            if (this.isActive && this._isOwnAudio(audioManager.getState())) {
                 this._updateProgress(position, duration);
             }
         };
@@ -1063,7 +1074,7 @@ class StandaloneAudioPlayer {
         this.eventHandlers.stateChange = ({ state, reason }) => {
             if (reason === 'volumechange') {
                 this._setMutedState(state.isMuted);
-            } else if (reason === 'error' && state.contextId === this.contextId) {
+            } else if (reason === 'error' && this._isOwnAudio(state)) {
                 // Leave the loading state so the learner can press play to retry
                 this.container.classList.remove('audio-player-loading');
                 this._setControlsEnabled(true);
@@ -1071,8 +1082,8 @@ class StandaloneAudioPlayer {
             }
         };
 
-        this.eventHandlers.completed = ({ contextId }) => {
-            if (contextId === this.contextId) {
+        this.eventHandlers.completed = (event) => {
+            if (this._isOwnAudio(event)) {
                 this._trackCompletion();
             }
         };
@@ -1173,7 +1184,7 @@ class StandaloneAudioPlayer {
         eventBus.off('audio:stateChange', this.eventHandlers.stateChange);
         eventBus.off('audio:completed', this.eventHandlers.completed);
 
-        standaloneInstances.delete(this.audioId);
+        standaloneInstances.delete(this);
 
         if (this.isActive && audioManager.hasAudio()) {
             audioManager.unload();
@@ -1233,7 +1244,7 @@ export function destroyAllStandaloneAudioPlayers() {
  * @returns {StandaloneAudioPlayer|undefined}
  */
 export function getStandalonePlayer(audioId) {
-    return standaloneInstances.get(audioId);
+    return [...standaloneInstances].filter(player => player.audioId === audioId).pop();
 }
 
 /**
@@ -1241,5 +1252,5 @@ export function getStandalonePlayer(audioId) {
  * @returns {string[]}
  */
 export function getActiveStandaloneAudioIds() {
-    return Array.from(standaloneInstances.keys());
+    return [...new Set([...standaloneInstances].map(player => player.audioId))];
 }

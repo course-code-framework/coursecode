@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+    serializeInteractionForScorm12,
     formatLearnerResponseForScorm,
     generateScormTimestamp,
     isValidISO8601Timestamp,
@@ -122,6 +123,14 @@ describe('formatLearnerResponseForScorm', () => {
 
         it('formats min:max range per SCORM spec', () => {
             expect(formatLearnerResponseForScorm('numeric', { min: 1, max: 10 })).toBe('1[:]10');
+        });
+
+        it('keeps the delimiter of a one-sided range, as an object or JSON', () => {
+            expect(formatLearnerResponseForScorm('numeric', { min: 5 })).toBe('5[:]');
+            expect(formatLearnerResponseForScorm('numeric', { max: 5 })).toBe('[:]5');
+            expect(formatLearnerResponseForScorm('numeric', '{"min":0,"max":null}')).toBe('0[:]');
+            expect(serializeInteractionForScorm12({ id: 'n', type: 'numeric', correct_responses: ['5[:]'] }).correct_responses[0])
+                .toMatch(/^5:$/);
         });
     });
 

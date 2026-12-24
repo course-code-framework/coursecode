@@ -47,7 +47,7 @@ const MAX_RETRY_DELAY = 30000;
 let retryDelay = INITIAL_RETRY_DELAY;
 
 // Browsers reject keepalive requests with bodies over 64 KiB.
-function fitsKeepalive(body) {
+export function fitsKeepalive(body) {
     return new Blob([body]).size <= 60 * 1024;
 }
 

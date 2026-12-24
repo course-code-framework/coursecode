@@ -116,12 +116,14 @@ const builtInModules = import.meta.glob('../components/interactions/*.js', { eag
 // Course-specific custom interactions  
 const customModules = import.meta.glob('../../../course/interactions/*.js', { eager: true });
 
-// Register all discovered modules
-function registerModules(modules) {
-    for (const [path, module] of Object.entries(modules)) {
-        // Skip base module
-        if (path.includes('interaction-base')) continue;
-        
+/**
+ * Register all discovered modules. Files without a schema and a creator, such
+ * as the framework's interaction-base.js, are not interaction types.
+ * @internal Exported for tests
+ * @param {object} modules - Map of file path -> module
+ */
+export function registerModules(modules) {
+    for (const module of Object.values(modules)) {
         // Each interaction exports: schema, metadata, and a create* function
         const { schema, metadata } = module;
         

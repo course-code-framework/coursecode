@@ -79,6 +79,8 @@ vi.mock('../../../framework/js/utilities/utilities.js', async (importOriginal) =
     };
 });
 
+import { eventBus } from '../../../framework/js/core/event-bus.js';
+import interactionManager from '../../../framework/js/managers/interaction-manager.js';
 import { catalogInteraction } from '../../../framework/js/core/interaction-catalog.js';
 import { createAssessmentInstance } from '../../../framework/js/assessment/AssessmentFactory.js';
 import {
@@ -92,10 +94,15 @@ import {
 catalogInteraction('fake-question', {
     creator: (q) => {
         let response = null;
+        let input = null;
         return {
-            render(container) { container.innerHTML = `<div class="question-prompt"><h3>${q.prompt}</h3></div>`; },
+            render(container) {
+                container.innerHTML = `<div class="question-prompt"><h3>${q.prompt}</h3></div><input class="typed-answer">`;
+                input = container.querySelector('.typed-answer');
+                input.addEventListener('input', () => { response = input.value; });
+            },
             getResponse: () => response,
-            setResponse: (value) => { response = value; },
+            setResponse: (value) => { response = value; if (input) input.value = value; },
             evaluate: (value) => ({ correct: value === q.answer, score: value === q.answer ? 1 : 0 }),
             reset: () => { response = null; }
         };
@@ -319,6 +326,25 @@ describe('score rounding at the passing boundary', () => {
         expect(resolvePassingScore({ passingScore: 70 }, null)).toBe(70);
     });
 
+    it('uses the documented 70% when passingScore is left out', async () => {
+        expect(resolvePassingScore({}, null)).toBe(70);
+        expect(resolvePassingScore(undefined, null)).toBe(70);
+        expect(resolvePassingScore({ passingScore: 0 }, null)).toBe(0);
+
+        const questions = makeQuestions(10);
+        mocks.domains[DOMAIN] = {
+            summary: { attempts: 0 },
+            session: {
+                currentView: 'review', submitted: false, attemptNumber: 1,
+                responses: Object.fromEntries(questions.map((_q, i) => [i, i < 6 ? 'right' : 'wrong']))
+            }
+        };
+        const container = renderAssessment({ ...baseConfig({ settings: { passingScore: undefined } }), questionBanks: undefined, questions });
+        await flush();
+        await click(container, 'submit');
+        expect(mocks.domains[DOMAIN].summary.lastResults).toMatchObject({ scorePercentage: 60, passed: false });
+    });
+
     it('29/50 passes a 58% passing score when submitted', async () => {
         const questions = makeQuestions(50);
         const responses = {};
@@ -389,5 +415,56 @@ describe('restored question index guard', () => {
         await flush();
         expect(container.textContent).toContain('Question 3');
         expect(mocks.domains[DOMAIN].session.currentQuestionIndex).toBe(2);
+    });
+});
+
+describe('an answer on screen when the course closes', () => {
+    const config = () => ({ ...baseConfig(), questionBanks: undefined, questions: makeQuestions(2) });
+
+    beforeEach(() => {
+        for (const key of Object.keys(mocks.domains)) delete mocks.domains[key];
+        document.body.innerHTML = '';
+        vi.clearAllMocks();
+    });
+
+    async function startAndType(value) {
+        const container = renderAssessment(config());
+        await flush();
+        await click(container, 'start');
+        const input = container.querySelector('.typed-answer');
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return container;
+    }
+
+    it('is kept as a draft, restored on return, and not scored', async () => {
+        await startAndType('right');
+        eventBus.emit('state:beforeSave');
+
+        const { session, summary } = mocks.domains[DOMAIN];
+        expect(session.responses).toEqual({ 0: 'right' });
+        expect(session.submitted).toBe(false);
+        expect(summary?.attempts ?? 0).toBe(0);
+        expect(interactionManager.record).not.toHaveBeenCalled();
+
+        document.body.innerHTML = '';
+        const reopened = renderAssessment(config());
+        await flush();
+        expect(reopened.querySelector('.typed-answer').value).toBe('right');
+        expect(interactionManager.record).not.toHaveBeenCalled();
+    });
+
+    it('is not written onto the next question by a save that was still waiting', async () => {
+        const container = await startAndType('right');
+        await click(container, 'next');
+        eventBus.emit('state:beforeSave');
+        expect(mocks.domains[DOMAIN].session.responses).toEqual({ 0: 'right' });
+    });
+
+    it('is ignored once its slide has been replaced', async () => {
+        await startAndType('right');
+        document.body.innerHTML = '';
+        eventBus.emit('state:beforeSave');
+        expect(mocks.domains[DOMAIN].session.responses?.[0] ?? null).toBeNull();
     });
 });

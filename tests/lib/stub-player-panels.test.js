@@ -116,6 +116,11 @@ describe('interactions panel', () => {
         expect(document.querySelector('[name="prompt"]').value).toBe('New');
     });
 
+    it('shows the framework\'s passing score when the assessment sets none', async () => {
+        await open('assessments');
+        expect(document.querySelector('[data-field="passingScore"]').value).toBe('70');
+    });
+
     it('navigates once and saves settings under the slide id', async () => {
         const navigateToSlide = await open('assessments');
         document.querySelector('.assessment-meta .interaction-nav-btn').click();
@@ -219,5 +224,78 @@ describe('edit mode', () => {
         expect(posts).toHaveLength(1);
         expect(posts[0].body).toMatchObject({ slideFile: 'intro.js', editPath: 'p.0', newText: 'New', originalText: 'Old' });
         expect(paragraph.textContent).toBe('New');
+    });
+
+    describe('several saves on one page', () => {
+        let doc;
+        const el = text => [...doc.querySelectorAll('p, h2')].find(node => node.textContent === text);
+
+        beforeEach(() => {
+            document.body.innerHTML = '<button id="stub-player-edit-mode-btn"></button><iframe id="stub-player-course-frame"></iframe>';
+            doc = document.getElementById('stub-player-course-frame').contentDocument;
+            doc.queryCommandState = () => false;
+            doc.body.innerHTML = `
+                <p data-edit-path="p.0" data-edit-source="a.js#0@v1">One</p><p data-edit-path="p.1" data-edit-source="a.js#0@v1">Two</p>
+                <p data-edit-path="p.0" data-edit-source="a.js#1@v1">Three</p><p data-edit-path="p.0" data-edit-source="b.js#0@v1">Other</p>`;
+            createEditModeHandlers({ getCmiData: () => ({ 'cmi.location': 'intro' }) });
+            document.getElementById('stub-player-edit-mode-btn').click();
+        });
+        afterEach(async () => {
+            document.getElementById('stub-player-edit-mode-btn').click();
+            await flush();
+        });
+
+        it('sends each save with the source as the save before left it', async () => {
+            routes['/__edit'] = json({ success: true, version: 'v2' });
+            const [one, three] = [el('One'), el('Three')];
+            one.click();
+            one.textContent = 'One!';
+            three.click(); // Saves the first
+            three.textContent = 'Three!';
+            el('Other').click();
+            await flush();
+            expect(posts.map(({ body }) => body.editSource)).toEqual(['a.js#0@v1', 'a.js#1@v2']);
+            expect(el('Other').dataset.editSource).toBe('b.js#0@v1');
+        });
+
+        it('keeps an edit open while its toolbar is used, and follows moved paths', async () => {
+            routes['/__edit-tag'] = json({ success: true, version: 'v2', movedPaths: { 'p.0': 'h2.0', 'p.1': 'p.0' } });
+            const one = el('One');
+            const press = selector => {
+                const button = doc.querySelector(selector);
+                button.dispatchEvent(new doc.defaultView.MouseEvent('mousedown', { bubbles: true }));
+                (button.isConnected ? button : doc.querySelector('.stub-player-format-toolbar')).click();
+            };
+            one.click();
+            press('.tag-edit-btn');
+            expect(one.getAttribute('contenteditable')).toBe('true');
+            doc.querySelector('.tag-input').value = '<h2 class="big">';
+            press('.tag-save-btn');
+            await flush();
+            expect(posts[0].body).toMatchObject({ editPath: 'p.0', newTag: 'h2', newClasses: 'big', shownClasses: '' });
+            expect(el('Two').dataset).toMatchObject({ editPath: 'p.0', editSource: 'a.js#0@v2' });
+            expect(el('Three').dataset).toMatchObject({ editPath: 'p.0', editSource: 'a.js#1@v2' });
+        });
+
+        it('saves nothing for text that was only clicked', async () => {
+            const one = el('One');
+            one.innerHTML = 'One <b>bold</b>&nbsp;x';
+            one.click();
+            el('Other').click();
+            await flush();
+            expect(posts).toEqual([]);
+            expect(one.innerHTML).toBe('One <b>bold</b>&nbsp;x');
+        });
+
+        it('shows the lost text when a save is refused', async () => {
+            routes['/__edit'] = json({ error: 'changed' }, false);
+            const one = el('One');
+            one.click();
+            one.textContent = 'My words';
+            el('Other').click();
+            await flush();
+            expect(alert.mock.calls.flat().join()).toMatch(/changed[\s\S]*My words/);
+            expect(one.textContent).toBe('One');
+        });
     });
 });

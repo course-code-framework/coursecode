@@ -147,7 +147,7 @@ Engagement tracking for navigation gating. Managed by [engagement-manager.js](..
       scrollDepth: number,          // 0-100
       audioComplete: boolean,       // Slide-level audio
       standaloneAudioComplete: string[],
-      videoComplete: boolean,       // Slide-level video
+      videoComplete: boolean,       // Every video file on the slide (slideVideoComplete)
       standaloneVideoComplete: string[]
     }
   }
@@ -170,6 +170,8 @@ Learner responses for standalone interactions (outside assessments). Managed by 
   }
 }
 ```
+
+Unchecked edits are saved shortly after each change with `submitted: false`, and any waiting save runs before navigation, exit and page close (`state:beforeSave`; see [draft-saves.js](../js/utilities/draft-saves.js)).
 
 #### Dual Storage Pattern
 
@@ -209,7 +211,7 @@ Per-assessment state. Each assessment gets its own domain (e.g. `assessment_fina
     startTime: number,             // Date.now() timestamp
     submitted: boolean,
     attemptNumber: number,
-    responses: { [questionIndex: string]: any },  // Keyed by position in the active question list
+    responses: { [questionIndex: string]: any },  // Keyed by position in the active question list; includes the unsubmitted answer on screen
     selectedQuestions: string[],   // Question IDs in order (randomized/question-bank assessments only)
     qsig: string,                  // Fixed-order assessments only: short signature of the question ids/types order;
                                    // a mismatch on resume restarts the attempt unless questions were only appended
@@ -270,8 +272,11 @@ Audio playback state. Managed by [audio-manager.js](../js/managers/audio-manager
   positions: { [contextId: string]: number },    // Playback position in seconds
   completions: { [contextId: string]: boolean }, // Whether audio has been completed
   muted: boolean                                 // Learner's mute preference
+  sources?: object                               // Which file each contextId belongs to
 }
 ```
+
+The first file saved under an ID uses the ID as its `contextId`. Another file reusing that ID is stored under `<id>~<fingerprint of its src>`, so it has its own position and completion. State saved before `sources` existed belongs to the first file that asks for the ID.
 
 ---
 
@@ -284,8 +289,11 @@ Video playback state. Managed by [video-manager.js](../js/managers/video-manager
   positions: { [contextId: string]: number },    // Playback position in seconds
   completions: { [contextId: string]: boolean }, // Whether video has been completed
   isMuted: boolean                               // Learner's mute preference
+  sources?: object                               // Which file each contextId belongs to
 }
 ```
+
+`contextId` and `sources` work as described for `audio`.
 
 ---
 

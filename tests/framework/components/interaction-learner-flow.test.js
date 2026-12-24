@@ -26,6 +26,7 @@ vi.mock('../../../framework/js/utilities/logger.js', () => ({
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
 }));
 
+import { eventBus } from '../../../framework/js/core/event-bus.js';
 import { createDragDropQuestion, metadata as dragDropMetadata } from '../../../framework/js/components/interactions/drag-drop.js';
 import { createMatchingQuestion } from '../../../framework/js/components/interactions/matching.js';
 import { createSequencingQuestion, metadata as sequencingMetadata } from '../../../framework/js/components/interactions/sequencing.js';
@@ -34,6 +35,7 @@ import { createMultipleChoiceQuestion } from '../../../framework/js/components/i
 import { createTrueFalseQuestion } from '../../../framework/js/components/interactions/true-false.js';
 import { createNumericQuestion, metadata as numericMetadata } from '../../../framework/js/components/interactions/numeric.js';
 import { createFillInQuestion, metadata as fillInMetadata } from '../../../framework/js/components/interactions/fill-in.js';
+import { formatLearnerResponseForScorm } from '../../../framework/js/validation/scorm-validators.js';
 import { createHotspotQuestion } from '../../../framework/js/components/interactions/hotspot.js';
 
 beforeEach(() => {
@@ -104,6 +106,20 @@ const likert = {
 };
 
 describe('unchecked answers survive leaving the slide', () => {
+    it.each(['state:beforeSave', 'navigation:beforeChange'])('saves the last edit at once on %s, as not submitted', (event) => {
+        const config = { id: 'n', prompt: 'How many?', correctRange: { exact: 4 } };
+        const first = visit(createNumericQuestion, config);
+        const input = first.$('input');
+        input.value = '4';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        eventBus.emit(event);
+
+        expect(saved('n')).toEqual({ response: '4', submitted: false });
+        expect(mocks.record).not.toHaveBeenCalled();
+        expect(visit(createNumericQuestion, config).$('input').value).toBe('4');
+        expect(mocks.record).not.toHaveBeenCalled();
+    });
+
     it('matching', () => {
         const first = visit(createMatchingQuestion, matching);
         pair(first, 'leek', 'leek');
@@ -270,6 +286,24 @@ describe('numeric', () => {
     it('describes one-sided ranges and separates units on the results screen', () => {
         expect(numericMetadata.formatCorrectAnswer({ correctRange: { min: 5 }, units: 'km' })).toContain('at least 5 km');
         expect(numericMetadata.formatCorrectAnswer({ correctRange: { max: 5 }, units: '%' })).toContain('at most 5%');
+        expect(numericMetadata.formatCorrectAnswer({ correctRange: { exact: null, min: 5, max: null } })).toContain('at least 5');
+    });
+
+    it.each([
+        [{ min: 5 }, ['5', '9000'], ['4.9', '-1'], '5[:]'],
+        [{ min: 5, max: null }, ['5', '9000'], ['4.9'], '5[:]'],
+        [{ max: 0 }, ['0', '-3'], ['0.1'], '[:]0'],
+        [{ exact: null, min: '', max: 5 }, ['5', '-3'], ['6'], '[:]5']
+    ])('scores and reports the one-sided range %j', (correctRange, right, wrong, pattern) => {
+        const question = createNumericQuestion({ id: 'n', prompt: 'P', correctRange, controlled: true });
+        right.forEach(value => expect(question.evaluate(value).correct, value).toBe(true));
+        wrong.forEach(value => expect(question.evaluate(value).correct, value).toBe(false));
+
+        const view = visit(createNumericQuestion, { id: 'n', prompt: 'P', correctRange });
+        view.$('input').value = right[0];
+        check(view);
+        expect(lastRecord().result).toBe('correct');
+        expect(formatLearnerResponseForScorm('numeric', lastRecord().correct_responses[0])).toBe(pattern);
     });
 });
 

@@ -4,6 +4,7 @@ import path from 'node:path';
 import * as acorn from 'acorn';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import contentDiscoveryPlugin, { injectEditPaths } from '../../lib/vite-plugin-content-discovery.js';
+import { getTemplatesVersion } from '../../lib/course-parser.js';
 
 const temporaryDirectories = [];
 
@@ -159,5 +160,35 @@ describe('content discovery build outputs', () => {
             label: 'Safety #1 [100%]',
             thumbnail: 'course/assets/docs/Safety%20%231%20%5B100%25%5D_thumbnail.png'
         }]);
+    });
+});
+
+describe('where an editable element comes from', () => {
+    const source = 'a.innerHTML = `<p>Same</p>`;\n// b.innerHTML = `<p>Comment</p>`;\nc.innerHTML = `<p>Same</p>`;\n';
+
+    function transform(mode, file, code = source) {
+        const { root, coursePath } = makeProject();
+        const plugin = contentDiscoveryPlugin();
+        plugin.configResolved({ root, build: { outDir: 'dist' }, command: 'build', mode });
+        const id = path.join(fs.realpathSync(coursePath), file).replaceAll(path.sep, '/');
+        return plugin.transform(code, id)?.code;
+    }
+
+    it('names the file, template and version in preview builds', () => {
+        const code = transform('development', 'slides/a folder/it.js');
+        const version = getTemplatesVersion(source);
+        expect(code).toContain(`a.innerHTML = \`<p data-edit-path="p.0" data-edit-source="a%20folder/it.js#0@${version}">Same`);
+        expect(code).toContain('// b.innerHTML = `<p>Comment</p>`');
+        expect(code).toContain(`data-edit-source="a%20folder/it.js#1@${version}">Same</p>\`;\n`);
+    });
+
+    it('does not name source files in production builds', () => {
+        const code = transform('production', 'slides/it.js');
+        expect(code).toContain('data-edit-path="p.0"');
+        expect(code).not.toContain('data-edit-source');
+    });
+
+    it('offers no editing for files that an edit cannot reach', () => {
+        expect(transform('development', 'components/slides/it.js')).toBeUndefined();
     });
 });

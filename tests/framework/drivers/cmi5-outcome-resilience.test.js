@@ -72,15 +72,14 @@ describe('cmi5 outcomes against the real @xapi/cmi5 mastery check', () => {
         driver.reportSuccess('passed');
         driver.reportScore({ scaled: 0.5 });
 
+        // A retake in this session can still replace Failed, so it waits for the end.
         await driver.commit();
+        expect(verbs()).toEqual([]);
 
-        expect(verbs()).toEqual(['failed']);
+        await driver.terminate();
+        expect(verbs()).toEqual(['failed', 'terminated']);
         expect(statements[0].result).toMatchObject({ success: false, score: { scaled: 0.5 } });
         expect(driver._sentSuccessStatus).toBe('failed');
-
-        // Not re-sent on every commit.
-        await driver.commit();
-        expect(verbs()).toEqual(['failed']);
     });
 
     it('sends Passed with the score and mastery extension when the score meets mastery', async () => {
@@ -140,7 +139,8 @@ describe('cmi5 sent-flag persistence', () => {
             return original(statement);
         });
 
-        await expect(driver.commit()).rejects.toThrow('LRS 503');
+        await expect(driver.commit()).resolves.toBe(true); // Retried in the background
+        clearTimeout(driver._outcomeRetryTimer);
 
         const bookmarkWrites = setState.mock.calls
             .map(([request]) => request)
@@ -217,7 +217,7 @@ describe('cmi5 emergency save on unload', () => {
         ]));
 
         const bookmarkCall = fetchMock.mock.calls.find(([url]) => url.includes('bookmark'));
-        expect(JSON.parse(bookmarkCall[1].body).unconfirmedOutcomes).toEqual({ complete: true, result: 'passed' });
+        expect(JSON.parse(bookmarkCall[1].body).unconfirmedOutcomes).toEqual({ complete: true, result: 'passed', score: 0.9 });
         expect(fetchMock.mock.calls.some(([url]) => url.includes('suspend_data'))).toBe(true);
         expect(driver.isTerminated()).toBe(true);
     });

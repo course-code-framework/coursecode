@@ -209,8 +209,8 @@ class StateManager {
 
         lmsConnection.setBookmark('');
         lmsConnection.reportCompletion('incomplete');
-        lmsConnection.reportSuccess('unknown');
         lmsConnection.reportScore({ raw: 0, scaled: 0, min: 0, max: 100 });
+        lmsConnection.reportSuccess('unknown'); // After the score: no result to report
         lmsConnection.reportProgress(0);
         this._domains.clearState();
         // An explicit restart is intentional, so it may replace unreadable state.
@@ -278,6 +278,16 @@ class StateManager {
         this._commits.scheduleCommit(false);
     }
 
+    /**
+     * Copies a learner comment to the LMS, where the format has a place for it.
+     * The comments domain keeps the course's own copy.
+     * @param {{text: string, location: string, timestamp: string}} comment
+     */
+    reportComment(comment) {
+        lmsConnection.reportComment(comment);
+        this._commits.scheduleCommit(false);
+    }
+
     /** @returns {string} Current completion status */
     getCompletion() {
         return lmsConnection.getCompletion();
@@ -325,6 +335,7 @@ class StateManager {
         this._assertInitialized();
         this._assertNotTerminated('Cannot exit course again.');
 
+        eventBus.emit('state:beforeSave');
         await this._commits.flush();
         this._reportSessionTime();
 
@@ -340,6 +351,7 @@ class StateManager {
         this._assertInitialized();
         this._assertNotTerminated('Cannot exit course again.');
 
+        eventBus.emit('state:beforeSave');
         await this._commits.flush();
         this._reportSessionTime();
 
@@ -355,6 +367,8 @@ class StateManager {
      */
     prepareEmergencySave() {
         if (!this.isInitialized || this.isTerminated) return;
+        // Lets answers still waiting to be saved into the state first
+        eventBus.emit('state:beforeSave');
         this._reportSessionTime();
         lmsConnection.setExitMode('suspend');
         this._commits.syncSuspendData();

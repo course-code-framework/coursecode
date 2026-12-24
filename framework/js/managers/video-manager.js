@@ -20,6 +20,7 @@ import stateManager from '../state/index.js';
 import { logger } from '../utilities/logger.js';
 import {
     DEFAULT_MEDIA_COMPLETION_THRESHOLD,
+    MediaKeys,
     normalizeCompletionThreshold
 } from '../utilities/media-utils.js';
 
@@ -84,6 +85,9 @@ class VideoManager {
         /** @type {Map<string, number>} - Furthest continuously-watched position for each context */
         this.watchedCache = new Map();
 
+        /** @type {MediaKeys} - Which file each saved context belongs to */
+        this.mediaKeys = new MediaKeys();
+
         /** @type {number} - Furthest position reached by continuous playback (seeking ahead doesn't count) */
         this.maxPositionReached = 0;
 
@@ -130,20 +134,21 @@ class VideoManager {
             throw new Error('VideoManager.attachVideo: contextId is required');
         }
 
-        const savedPosition = this._getSavedPosition(contextId);
+        const { src } = config;
+        const savedPosition = this._getSavedPosition(contextId, src);
 
         video._videoManagerState = {
-            currentSrc: config.src,
+            currentSrc: src,
             contextId,
             contextType: config.contextType || 'standalone',
             duration: 0,
             position: 0,
             required: config.required || false,
             completionThreshold: normalizeCompletionThreshold(config.completionThreshold),
-            isCompleted: this._isContextCompleted(contextId),
+            isCompleted: this._isContextCompleted(contextId, src),
             // How far the learner actually watched, not where they scrubbed to.
             // Older saved state has no watched position; fall back to the saved position.
-            maxPositionReached: this._getWatchedPosition(contextId) ?? savedPosition,
+            maxPositionReached: this._getWatchedPosition(contextId, src) ?? savedPosition,
             lastPlaybackPosition: 0,
             lastPlaybackWallTime: 0
         };
@@ -159,7 +164,7 @@ class VideoManager {
         eventBus.emit('video:loadStart', {
             contextId,
             contextType: video._videoManagerState.contextType,
-            src: config.src
+            src
         });
 
         logger.debug(`[VideoManager] Attached video: ${contextId}`);
@@ -258,6 +263,7 @@ class VideoManager {
             this._startPositionUpdates(video);
             eventBus.emit('video:play', {
                 contextId,
+                src: localState.currentSrc,
                 contextType: localState.contextType
             });
         };
@@ -272,6 +278,7 @@ class VideoManager {
             }
             eventBus.emit('video:pause', {
                 contextId,
+                src: localState.currentSrc,
                 contextType: localState.contextType,
                 position: localState.position
             });
@@ -293,7 +300,7 @@ class VideoManager {
             this._checkAndMarkCompleted();
 
             this._emitProgress(contextId, localState);
-            eventBus.emit('video:ended', { contextId });
+            eventBus.emit('video:ended', { contextId, src: localState.currentSrc });
         };
 
         listeners.timeupdate = () => {
@@ -445,10 +452,12 @@ class VideoManager {
     /**
      * Checks if video for a specific context has been completed.
      * @param {string} contextId - The context identifier
+     * @param {string} [src] - Authored source, when the ID may be reused by another
+     *     file. Without it, any completed file with this ID counts.
      * @returns {boolean}
      */
-    isVideoCompleted(contextId) {
-        return this._isContextCompleted(contextId);
+    isVideoCompleted(contextId, src) {
+        return this._isContextCompleted(contextId, src);
     }
 
     // =================================================================
@@ -469,9 +478,10 @@ class VideoManager {
      * Emits a video's current position for the UI.
      * @private
      */
-    _emitProgress(contextId, { position, duration }) {
+    _emitProgress(contextId, { currentSrc, position, duration }) {
         eventBus.emit('video:progress', {
             contextId,
+            src: currentSrc,
             position,
             duration,
             percentage: duration > 0 ? (position / duration) * 100 : 0
@@ -499,6 +509,7 @@ class VideoManager {
 
             eventBus.emit('video:progress', {
                 contextId: this.state.contextId,
+                src: this.state.currentSrc,
                 position: this.state.position,
                 duration: duration,
                 percentage: this.getProgressPercentage()
@@ -532,12 +543,13 @@ class VideoManager {
             if (this.activeVideo?._videoManagerState) {
                 this.activeVideo._videoManagerState.isCompleted = true;
             }
-            this._markContextCompleted(this.state.contextId);
+            this._markContextCompleted(this.state.contextId, this.state.currentSrc);
 
             logger.debug(`[VideoManager] Video completed: ${this.state.contextId}`);
 
             eventBus.emit('video:complete', {
                 contextId: this.state.contextId,
+                src: this.state.currentSrc,
                 contextType: this.state.contextType,
                 required: this.state.required
             });
@@ -551,10 +563,11 @@ class VideoManager {
     _savePosition() {
         if (!this.state.contextId || !Number.isFinite(this.state.position)) return;
 
-        this.positionCache.set(this.state.contextId, this.state.position);
-        const watched = Math.max(this.watchedCache.get(this.state.contextId) || 0, this.maxPositionReached || 0);
+        const key = this.mediaKeys.resolve(this.state.contextId, this.state.currentSrc, { claim: true });
+        this.positionCache.set(key, this.state.position);
+        const watched = Math.max(this.watchedCache.get(key) || 0, this.maxPositionReached || 0);
         if (watched > 0) {
-            this.watchedCache.set(this.state.contextId, watched);
+            this.watchedCache.set(key, watched);
         }
         this._persistPositions();
     }
@@ -563,10 +576,11 @@ class VideoManager {
      * Gets the furthest continuously-watched position saved for a context.
      * @private
      * @param {string} contextId - Context identifier
+     * @param {string} src - Authored source
      * @returns {number|null} Seconds, or null if none was saved
      */
-    _getWatchedPosition(contextId) {
-        const watched = this.watchedCache.get(contextId);
+    _getWatchedPosition(contextId, src) {
+        const watched = this.watchedCache.get(this._getSavedKey(contextId, src));
         return Number.isFinite(watched) ? watched : null;
     }
 
@@ -622,8 +636,19 @@ class VideoManager {
      * @param {string} contextId - Context identifier
      * @returns {number} Saved position in seconds (0 if none)
      */
-    _getSavedPosition(contextId) {
-        return this.positionCache.get(contextId) || 0;
+    _getSavedPosition(contextId, src) {
+        return this.positionCache.get(this._getSavedKey(contextId, src)) || 0;
+    }
+
+    /**
+     * Gets the key a file's saved progress is under. Progress saved without an
+     * owner (by an older version) becomes this file's.
+     * @private
+     */
+    _getSavedKey(contextId, src) {
+        const claim = [this.positionCache, this.watchedCache, this.completionCache]
+            .some(cache => cache.has(contextId));
+        return this.mediaKeys.resolve(contextId, src, { claim });
     }
 
     /**
@@ -632,8 +657,12 @@ class VideoManager {
      * @param {string} contextId - Context identifier
      * @returns {boolean}
      */
-    _isContextCompleted(contextId) {
-        return this.completionCache.get(contextId) || false;
+    _isContextCompleted(contextId, src) {
+        if (!src) {
+            return [...this.completionCache].some(([key, completed]) =>
+                completed && MediaKeys.belongsTo(key, contextId));
+        }
+        return this.completionCache.get(this._getSavedKey(contextId, src)) || false;
     }
 
     /**
@@ -641,9 +670,9 @@ class VideoManager {
      * @private
      * @param {string} contextId - Context identifier
      */
-    _markContextCompleted(contextId) {
+    _markContextCompleted(contextId, src) {
         if (!contextId) return;
-        this.completionCache.set(contextId, true);
+        this.completionCache.set(this.mediaKeys.resolve(contextId, src, { claim: true }), true);
         this._persistCompletions();
     }
 
@@ -670,6 +699,8 @@ class VideoManager {
                     this.completionCache = new Map(Object.entries(videoState.completions));
                 }
 
+                this.mediaKeys = new MediaKeys(videoState.sources);
+
                 // Restore mute preference
                 if (typeof videoState.isMuted === 'boolean') {
                     this.state.isMuted = videoState.isMuted;
@@ -691,6 +722,7 @@ class VideoManager {
             const currentState = stateManager.getDomainState('video') || {};
             currentState.positions = Object.fromEntries(this.positionCache);
             currentState.watched = Object.fromEntries(this.watchedCache);
+            currentState.sources = this.mediaKeys.toJSON();
             stateManager.setDomainState('video', currentState);
         } catch (error) {
             logger.warn('[VideoManager] Failed to persist positions:', error.message);
@@ -705,6 +737,7 @@ class VideoManager {
         try {
             const currentState = stateManager.getDomainState('video') || {};
             currentState.completions = Object.fromEntries(this.completionCache);
+            currentState.sources = this.mediaKeys.toJSON();
             stateManager.setDomainState('video', currentState);
         } catch (error) {
             logger.warn('[VideoManager] Failed to persist completions:', error.message);

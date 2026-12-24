@@ -21,6 +21,7 @@ import { logger } from '../utilities/logger.js';
 import { resolveCourseAssetUrl, resolvePortableAssetUrl } from '../utilities/portable-assets.js';
 import {
     DEFAULT_MEDIA_COMPLETION_THRESHOLD,
+    MediaKeys,
     normalizeCompletionThreshold
 } from '../utilities/media-utils.js';
 
@@ -34,6 +35,7 @@ const CONTINUOUS_PLAYBACK_TOLERANCE_SECONDS = 1;
 /**
  * @typedef {Object} AudioState
  * @property {string|null} currentSrc - Current audio source URL
+ * @property {string|null} mediaSrc - Current source as authored, telling apart files that reuse an ID (null for slide narration)
  * @property {string|null} contextId - Current context (slideId, modalId, or tabId)
  * @property {string} contextType - Type of context ('slide' | 'modal' | 'tab')
  * @property {number} position - Current playback position in seconds
@@ -62,6 +64,7 @@ class AudioManager {
         /** @type {AudioState} */
         this.state = {
             currentSrc: null,
+            mediaSrc: null,
             contextId: null,
             contextType: 'slide',
             position: 0,
@@ -91,6 +94,9 @@ class AudioManager {
 
         /** @type {Map<string, number>} - Furthest continuously-heard position for each context */
         this.heardCache = new Map();
+
+        /** @type {MediaKeys} - Which file each saved context belongs to */
+        this.mediaKeys = new MediaKeys();
 
         /** @type {number} - Media position at the last playback sample */
         this._lastPlaybackPosition = 0;
@@ -154,7 +160,8 @@ class AudioManager {
                     src: this.state.currentSrc,
                     duration: this.state.duration,
                     contextId: this.state.contextId,
-                    contextType: this.state.contextType
+                    contextType: this.state.contextType,
+                    mediaSrc: this.state.mediaSrc
                 });
             }
         });
@@ -169,7 +176,8 @@ class AudioManager {
                 src: this.state.currentSrc,
                 duration: this.state.duration,
                 contextId: this.state.contextId,
-                contextType: this.state.contextType
+                contextType: this.state.contextType,
+                mediaSrc: this.state.mediaSrc
             });
         });
 
@@ -180,6 +188,7 @@ class AudioManager {
             this._emitStateChange('play');
             eventBus.emit('audio:play', { 
                 contextId: this.state.contextId,
+                mediaSrc: this.state.mediaSrc,
                 contextType: this.state.contextType
             });
         });
@@ -191,6 +200,7 @@ class AudioManager {
             this._emitStateChange('pause');
             eventBus.emit('audio:pause', { 
                 contextId: this.state.contextId,
+                mediaSrc: this.state.mediaSrc,
                 contextType: this.state.contextType,
                 position: this.state.position 
             });
@@ -210,7 +220,7 @@ class AudioManager {
             
             this._emitProgress();
             this._emitStateChange('ended');
-            eventBus.emit('audio:ended', { contextId: this.state.contextId });
+            eventBus.emit('audio:ended', { contextId: this.state.contextId, mediaSrc: this.state.mediaSrc });
         });
 
         audio.addEventListener('timeupdate', () => {
@@ -275,8 +285,11 @@ class AudioManager {
             throw new Error('AudioManager.load: contextId is required');
         }
 
+        // Slide IDs are unique, so slide narration may change file and keep its progress
+        const mediaSrc = contextType === 'slide' ? null : config.src;
+
         // Save position of current track before switching
-        if (this.state.currentSrc && this.state.contextId !== contextId) {
+        if (this.state.currentSrc && (this.state.contextId !== contextId || this.state.mediaSrc !== mediaSrc)) {
             this._savePosition();
         }
 
@@ -289,6 +302,7 @@ class AudioManager {
         // Update state with new audio config
         // IMPORTANT: Reset isPlaying to false since new audio isn't playing yet
         this.state.currentSrc = audioSrc;
+        this.state.mediaSrc = mediaSrc;
         this.state.contextId = contextId;
         this.state.contextType = contextType;
         this.state.duration = 0;
@@ -299,15 +313,16 @@ class AudioManager {
         this.maxPositionReached = 0;
         
         // Check if already completed (from previous session)
-        this.state.isCompleted = this._isContextCompleted(contextId);
+        this.state.isCompleted = this._isContextCompleted(contextId, mediaSrc);
         
         // Check for saved position
-        const savedPosition = this._getSavedPosition(contextId);
+        const savedPosition = this._getSavedPosition(contextId, mediaSrc);
         
         // Emit loadStart event BEFORE setting src (allows UI to show placeholder/loading state)
         eventBus.emit('audio:loadStart', {
             contextId,
             contextType,
+            mediaSrc,
             src: audioSrc
         });
         
@@ -331,14 +346,14 @@ class AudioManager {
                     // Restore how far the learner actually listened (not where
                     // they may have scrubbed to). Older saved state has no heard
                     // position; fall back to the saved position.
-                    const heardPosition = this._getHeardPosition(contextId);
+                    const heardPosition = this._getHeardPosition(contextId, mediaSrc);
                     this.maxPositionReached = heardPosition === null
                         ? savedPosition
                         : Math.min(heardPosition, this.audio.duration);
                 } else {
                     this.audio.currentTime = 0;
                     this.state.position = 0;
-                    this.maxPositionReached = Math.min(this._getHeardPosition(contextId) || 0, this.audio.duration || 0);
+                    this.maxPositionReached = Math.min(this._getHeardPosition(contextId, mediaSrc) || 0, this.audio.duration || 0);
                 }
                 this._resetPlaybackTracking(this.state.position);
                 
@@ -381,7 +396,7 @@ class AudioManager {
                 this._isSwitchingSource = false;
                 // Keep the resume point: a retry continues from it
                 this.state.position = savedPosition;
-                this.maxPositionReached = this._getHeardPosition(contextId) ?? savedPosition;
+                this.maxPositionReached = this._getHeardPosition(contextId, mediaSrc) ?? savedPosition;
                 cleanup();
                 reject(new Error(`Failed to load audio: ${audioSrc}`));
             };
@@ -496,7 +511,7 @@ class AudioManager {
         this.state.position = 0;
         this.maxPositionReached = 0;
         this._resetPlaybackTracking(0);
-        this._clearSavedPosition(this.state.contextId);
+        this._clearSavedPosition(this.state.contextId, this.state.mediaSrc);
         
         // Emit progress event to sync UI immediately
         eventBus.emit('audio:progress', {
@@ -625,6 +640,7 @@ class AudioManager {
         const wasMuted = this.state.isMuted;
         this.state = {
             currentSrc: null,
+            mediaSrc: null,
             contextId: null,
             contextType: 'slide',
             position: 0,
@@ -700,10 +716,12 @@ class AudioManager {
     /**
      * Checks if audio for a specific context has been completed.
      * @param {string} contextId - The context identifier
+     * @param {string} [src] - Authored source, when the ID may be reused by another
+     *     file. Without it, any completed file with this ID counts.
      * @returns {boolean}
      */
-    isAudioCompleted(contextId) {
-        return this._isContextCompleted(contextId);
+    isAudioCompleted(contextId, src) {
+        return this._isContextCompleted(contextId, src);
     }
 
     /**
@@ -863,10 +881,11 @@ class AudioManager {
         // would overwrite it with 0
         if (this._pendingLoadCancel) return;
         
-        this.positionCache.set(this.state.contextId, this.state.position);
-        const heard = Math.max(this.heardCache.get(this.state.contextId) || 0, this.maxPositionReached || 0);
+        const key = this.mediaKeys.resolve(this.state.contextId, this.state.mediaSrc, { claim: true });
+        this.positionCache.set(key, this.state.position);
+        const heard = Math.max(this.heardCache.get(key) || 0, this.maxPositionReached || 0);
         if (heard > 0) {
-            this.heardCache.set(this.state.contextId, heard);
+            this.heardCache.set(key, heard);
         }
         this._persistPositions();
     }
@@ -877,8 +896,8 @@ class AudioManager {
      * @param {string} contextId - Context identifier
      * @returns {number|null} Seconds, or null if none was saved
      */
-    _getHeardPosition(contextId) {
-        const heard = this.heardCache.get(contextId);
+    _getHeardPosition(contextId, src) {
+        const heard = this.heardCache.get(this._getSavedKey(contextId, src));
         return Number.isFinite(heard) ? heard : null;
     }
 
@@ -931,8 +950,19 @@ class AudioManager {
      * @param {string} contextId - Context identifier
      * @returns {number} Saved position in seconds (0 if none)
      */
-    _getSavedPosition(contextId) {
-        return this.positionCache.get(contextId) || 0;
+    _getSavedPosition(contextId, src) {
+        return this.positionCache.get(this._getSavedKey(contextId, src)) || 0;
+    }
+
+    /**
+     * Gets the key a file's saved progress is under. Progress saved without an
+     * owner (by an older version) becomes this file's.
+     * @private
+     */
+    _getSavedKey(contextId, src) {
+        const claim = [this.positionCache, this.heardCache, this.completionCache]
+            .some(cache => cache.has(contextId));
+        return this.mediaKeys.resolve(contextId, src, { claim });
     }
 
     /**
@@ -940,8 +970,8 @@ class AudioManager {
      * @private
      * @param {string} contextId - Context identifier
      */
-    _clearSavedPosition(contextId) {
-        this.positionCache.delete(contextId);
+    _clearSavedPosition(contextId, src) {
+        this.positionCache.delete(this._getSavedKey(contextId, src));
         this._persistPositions();
     }
 
@@ -957,7 +987,8 @@ class AudioManager {
             stateManager.setDomainState('audio', {
                 ...audioState,
                 positions,
-                heard
+                heard,
+                sources: this.mediaKeys.toJSON()
             });
         } catch (error) {
             logger.warn('[AudioManager] Failed to persist positions:', error.message);
@@ -1004,6 +1035,8 @@ class AudioManager {
                 this.completionCache = new Map(Object.entries(audioState.completions));
             }
 
+            this.mediaKeys = new MediaKeys(audioState.sources);
+
             // Restore mute state
             if (typeof audioState.muted === 'boolean') {
                 this.state.isMuted = audioState.muted;
@@ -1030,12 +1063,13 @@ class AudioManager {
         
         if (completionPercentage >= this.state.completionThreshold) {
             this.state.isCompleted = true;
-            this._markContextCompleted(this.state.contextId);
+            this._markContextCompleted(this.state.contextId, this.state.mediaSrc);
             
             logger.debug(`[AudioManager] Audio completed for context: ${this.state.contextId}`);
             
             eventBus.emit('audio:completed', {
                 contextId: this.state.contextId,
+                mediaSrc: this.state.mediaSrc,
                 contextType: this.state.contextType,
                 required: this.state.required
             });
@@ -1047,8 +1081,8 @@ class AudioManager {
      * @private
      * @param {string} contextId - Context identifier
      */
-    _markContextCompleted(contextId) {
-        this.completionCache.set(contextId, true);
+    _markContextCompleted(contextId, src) {
+        this.completionCache.set(this.mediaKeys.resolve(contextId, src, { claim: true }), true);
         this._persistCompletions();
     }
 
@@ -1058,8 +1092,12 @@ class AudioManager {
      * @param {string} contextId - Context identifier
      * @returns {boolean}
      */
-    _isContextCompleted(contextId) {
-        return this.completionCache.get(contextId) || false;
+    _isContextCompleted(contextId, src) {
+        if (!src) {
+            return [...this.completionCache].some(([key, completed]) =>
+                completed && MediaKeys.belongsTo(key, contextId));
+        }
+        return this.completionCache.get(this._getSavedKey(contextId, src)) || false;
     }
 
     /**
@@ -1072,7 +1110,8 @@ class AudioManager {
             const audioState = stateManager.getDomainState('audio') || {};
             stateManager.setDomainState('audio', {
                 ...audioState,
-                completions
+                completions,
+                sources: this.mediaKeys.toJSON()
             });
         } catch (error) {
             logger.warn('[AudioManager] Failed to persist completions:', error.message);
@@ -1080,15 +1119,18 @@ class AudioManager {
     }
 
     /**
-     * Resets completion state for a specific context.
+     * Resets completion state for a specific context, for every file using its ID.
      * Useful for course retakes.
      * @param {string} contextId - Context identifier
      */
     resetCompletion(contextId) {
-        this.completionCache.delete(contextId);
+        const deleteContext = cache => [...cache.keys()]
+            .filter(key => MediaKeys.belongsTo(key, contextId))
+            .map(key => cache.delete(key)).length > 0;
+        deleteContext(this.completionCache);
         this._persistCompletions();
         // Listening progress must be earned again
-        if (this.heardCache.delete(contextId)) {
+        if (deleteContext(this.heardCache)) {
             this._persistPositions();
         }
         
