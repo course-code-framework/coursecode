@@ -76,6 +76,7 @@
     "test:e2e": "vitest run --config tests/vitest.e2e.config.js",
     "test:drivers": "vitest run --config tests/vitest.e2e.scorm2004.config.js && vitest run --config tests/vitest.e2e.scorm12.config.js && vitest run --config tests/vitest.e2e.cmi5.config.js && vitest run --config tests/vitest.e2e.lti.config.js",
     "test:all": "npm test && npm run test:e2e && npm run test:drivers",
+    "test:lms:cmi5": "vitest run --config tests/lms/cmi5/vitest.config.js",
     "test:cloud": "vitest run --config tests/vitest.cloud.config.js",
     "test:watch": "vitest --config tests/vitest.config.js",
     "test:coverage": "vitest run --config tests/vitest.config.js --coverage",

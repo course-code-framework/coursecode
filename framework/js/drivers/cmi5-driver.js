@@ -19,6 +19,7 @@
 import { HttpDriverBase } from './http-driver-base.js';
 import { eventBus } from '../core/event-bus.js';
 import { logger } from '../utilities/logger.js';
+import { createUuid } from '../utilities/utilities.js';
 
 // @xapi/cmi5 is dynamically imported in initialize() to avoid bundling for non-cmi5 builds
 
@@ -46,6 +47,7 @@ const STATEMENT_TIMEOUT_MS = 4000;
 const OUTCOME_RETRY_BASE_MS = 2000;
 const OUTCOME_RETRY_MAX_MS = 60000;
 const EXIT_RETRY_MS = 1000;
+const DETAIL_BATCH_SIZE = 50;
 const RETURN_NOTICE_MS = 6000;
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -172,6 +174,15 @@ export class Cmi5Driver extends HttpDriverBase {
         this._unansweredSends = new Map(); // verb -> promise of a send that timed out
         this._resultSkipLogged = null;
 
+        // Outcome statements built in this session: verb -> { score, statement }.
+        // A resend repeats the same statement, so an LRS that did store the first
+        // one, but whose answer was lost, doesn't record the outcome twice.
+        this._outcomeStatements = new Map();
+
+        // Detail statements waiting to be sent: { statement, resolve, reject }
+        this._detailQueue = [];
+        this._isSendingDetails = false;
+
         // A result was scored that no Passed/Failed has reported yet. The success
         // status alone can't tell: it is "failed" before and after another failed
         // attempt, and is re-reported without one.
@@ -179,8 +190,9 @@ export class Cmi5Driver extends HttpDriverBase {
         this._onAssessmentSubmitted = () => this._markResultPending();
 
         // Outcome statements whose delivery could not be confirmed (sent during
-        // an unload, or never answered): { complete, result, score }. If the LMS
-        // rejects the resend as a duplicate, it is treated as already recorded.
+        // an unload, or never answered): { complete, completeId, result, score,
+        // resultId }. The next launch looks the ids up. If the LMS rejects a resend
+        // as a duplicate, it is treated as already recorded.
         this._unconfirmedOutcomes = null;
     }
 
@@ -199,7 +211,8 @@ export class Cmi5Driver extends HttpDriverBase {
             supportsComments: true,      // via suspend_data and xAPI statements
             supportsEmergencySave: true,
             maxSuspendDataBytes: 0,      // unlimited (LRS-dependent)
-            asyncCommit: true
+            asyncCommit: true,
+            isSingleUseLaunch: !this._mock
         };
     }
 
@@ -260,8 +273,11 @@ export class Cmi5Driver extends HttpDriverBase {
                 this._cmi5 = new Cmi5(this._getLaunchParametersFromURL());
             }
 
+            this._requireAuthToken();
             await this._cmi5.initialize();
+            this._dropEmptyMasteryScore();
             await this._prefetchState();
+            await this._confirmOutcomes();
 
             this._isConnected = true;
             logger.debug('[Cmi5Driver] Initialized via @xapi/cmi5');
@@ -378,6 +394,15 @@ export class Cmi5Driver extends HttpDriverBase {
         }
     }
 
+    /**
+     * Sends a Failed that waits for the end of the session, before a course
+     * restart erases it. A restart ends the session.
+     */
+    async reportHeldResult() {
+        if (this._mock) return;
+        await this._tryTwice(() => this._flushOutcomeStatements({ final: true }), 'outcome statements');
+    }
+
     /** Learns about attempts from courses that have no scoring configured. */
     _connectLearnerEvents() {
         eventBus.off('assessment:submitted', this._onAssessmentSubmitted);
@@ -429,34 +454,42 @@ export class Cmi5Driver extends HttpDriverBase {
         const stateUrl = stateId =>
             `${endpoint}/activities/state?stateId=${encodeURIComponent(stateId)}&activityId=${activityId}&agent=${agent}&registration=${registration}`;
 
-        // Requests in priority order within the shared keepalive budget:
-        // pending Completed/Passed/Failed plus Terminated, then the
-        // bookmark, then suspend_data (the largest and least critical).
-        const requests = [];
+        // In sending order. Terminated goes last: an LMS refuses anything after
+        // it, state included. The priority is the share of the keepalive budget:
+        // the outcomes first, suspend_data (the largest) last.
         const { statements, outcomes } = this._buildUnloadStatements(params);
-        requests.push({ label: 'statements', method: 'POST', url: `${endpoint}/statements`, body: JSON.stringify(statements) });
-
+        const requests = [];
+        // Not together with the outcomes, which one refused statement would hold up
+        const details = this._detailQueue.splice(0).map(({ statement }) => statement);
+        if (details.length) {
+            requests.push({ priority: 3, label: 'detail statements', method: 'POST', url: `${endpoint}/statements`, body: JSON.stringify(details) });
+        }
         if (outcomes.complete || outcomes.result) {
             this._unconfirmedOutcomes = outcomes;
             this._bookmarkDirty = true;
         }
         if (this._bookmarkDirty) {
-            requests.push({ label: 'bookmark', method: 'PUT', url: stateUrl(STATE_ID_BOOKMARK), body: JSON.stringify(this._bookmarkState()) });
+            requests.push({ priority: 2, label: 'bookmark', method: 'PUT', url: stateUrl(STATE_ID_BOOKMARK), body: JSON.stringify(this._bookmarkState()) });
         }
         if (this._suspendDataDirty && this._suspendDataCache !== null) {
-            requests.push({ label: 'suspend_data', method: 'PUT', url: stateUrl(STATE_ID_SUSPEND_DATA), body: JSON.stringify(this._suspendDataCache) });
+            requests.push({ priority: 4, label: 'suspend_data', method: 'PUT', url: stateUrl(STATE_ID_SUSPEND_DATA), body: JSON.stringify(this._suspendDataCache) });
         }
+        requests.push({ priority: 1, label: 'statements', method: 'POST', url: `${endpoint}/statements`, body: JSON.stringify(statements) });
 
         let budget = KEEPALIVE_BUDGET_BYTES;
-        for (const request of requests) {
+        const withinBudget = new Set();
+        for (const request of [...requests].sort((a, b) => a.priority - b.priority)) {
             const size = byteLength(request.body);
-            const keepalive = size <= budget;
-            if (keepalive) {
+            if (size <= budget) {
                 budget -= size;
+                withinBudget.add(request);
             } else {
                 logger.warn(`[Cmi5Driver] Emergency save: ${request.label} (${size} bytes) exceeds the remaining keepalive budget; sending without keepalive`);
             }
-            this._sendAuthenticatedUnloadRequest({ ...request, authToken, keepalive });
+        }
+        for (const request of requests) {
+            const { label, method, url, body } = request;
+            this._sendAuthenticatedUnloadRequest({ label, method, url, body, authToken, keepalive: withinBudget.has(request) });
         }
 
         // Terminated has been sent; nothing more may be sent in this session.
@@ -466,7 +499,7 @@ export class Cmi5Driver extends HttpDriverBase {
     /**
      * Builds the cmi5-defined statements still owed at unload, ending with
      * Terminated. Mirrors the @xapi/cmi5 statement shapes.
-     * @returns {{ statements: object[], outcomes: { complete: boolean, result: string|null, score?: number|null } }}
+     * @returns {{ statements: object[], outcomes: { complete: boolean, completeId?: string, result: string|null, score?: number|null, resultId?: string } }}
      */
     _buildUnloadStatements(params) {
         const launchData = this._cmi5.getLaunchData?.() || {};
@@ -476,11 +509,10 @@ export class Cmi5Driver extends HttpDriverBase {
         const masteryScore = this._getMasteryScore();
         const statements = [];
         const outcomes = { complete: false, result: null };
-
         const lifecycle = (verb, result, extra = {}) => {
             const base = launchData.contextTemplate || {};
             return {
-                ...(typeof crypto !== 'undefined' && crypto.randomUUID ? { id: crypto.randomUUID() } : {}),
+                id: createUuid(),
                 actor: params.actor,
                 timestamp: new Date().toISOString(),
                 verb: LIFECYCLE_VERBS[verb],
@@ -506,17 +538,19 @@ export class Cmi5Driver extends HttpDriverBase {
 
         if ((launchData.launchMode || 'Normal') === 'Normal') {
             if (this._completionStatus === 'completed' && !this._sentComplete) {
-                statements.push(lifecycle('completed', { completion: true }, { moveOn: true }));
+                statements.push(this._builtOutcome('completed', null) || lifecycle('completed', { completion: true }, { moveOn: true }));
                 outcomes.complete = true;
+                outcomes.completeId = statements.at(-1).id;
             }
             const pending = this._pendingResult({ final: true });
             if (pending) {
-                statements.push(lifecycle(pending.verb, {
+                statements.push(this._builtOutcome(pending.verb, pending.score) || lifecycle(pending.verb, {
                     ...(pending.score !== null ? { score: { scaled: pending.score } } : {}),
                     success: pending.verb === 'passed'
                 }, { moveOn: true, masteryScore: masteryScore ?? undefined }));
                 outcomes.result = pending.verb;
                 outcomes.score = pending.score;
+                outcomes.resultId = statements.at(-1).id;
             }
         }
 
@@ -704,7 +738,7 @@ export class Cmi5Driver extends HttpDriverBase {
         }
 
         try {
-            await this._cmi5.sendXapiStatement(this._withStatementIdentity(statement, data));
+            await this._sendDetailStatement(this._withStatementIdentity(statement, data));
             logger.debug(`[Cmi5Driver] Sent objective statement: ${data.verb} for ${data.id}`);
         } catch (error) {
             logger.error('[Cmi5Driver] Failed to send objective statement:', error);
@@ -778,7 +812,7 @@ export class Cmi5Driver extends HttpDriverBase {
         }
 
         try {
-            await this._cmi5.sendXapiStatement(this._withStatementIdentity(statement, data));
+            await this._sendDetailStatement(this._withStatementIdentity(statement, data));
             const outcome = typeof data.correct === 'boolean' ? (data.correct ? 'correct' : 'incorrect') : 'not scored';
             logger.debug(`[Cmi5Driver] Sent interaction statement: ${data.id} (${outcome})`);
         } catch (error) {
@@ -834,7 +868,7 @@ export class Cmi5Driver extends HttpDriverBase {
         }
 
         try {
-            await this._cmi5.sendXapiStatement(this._withStatementIdentity(statement, data));
+            await this._sendDetailStatement(this._withStatementIdentity(statement, data));
             logger.debug(`[Cmi5Driver] Sent assessment statement: ${data.id} (${data.passed ? 'passed' : 'failed'}) attempt ${data.attemptNumber}`);
         } catch (error) {
             logger.error('[Cmi5Driver] Failed to send assessment statement:', error);
@@ -871,7 +905,7 @@ export class Cmi5Driver extends HttpDriverBase {
         };
 
         try {
-            await this._cmi5.sendXapiStatement(this._withStatementIdentity(statement, data));
+            await this._sendDetailStatement(this._withStatementIdentity(statement, data));
             logger.debug('[Cmi5Driver] Sent comment statement');
         } catch (error) {
             logger.error('[Cmi5Driver] Failed to send comment statement:', error);
@@ -914,7 +948,7 @@ export class Cmi5Driver extends HttpDriverBase {
         }
 
         try {
-            await this._cmi5.sendXapiStatement(this._withStatementIdentity(statement, data));
+            await this._sendDetailStatement(this._withStatementIdentity(statement, data));
             logger.debug(`[Cmi5Driver] Sent slide statement: experienced ${data.id} (${data.duration || 'no duration'})`);
         } catch (error) {
             logger.error('[Cmi5Driver] Failed to send slide statement:', error);
@@ -1011,6 +1045,57 @@ export class Cmi5Driver extends HttpDriverBase {
             if (error.response?.status !== 404) {
                 throw new Error(`Unable to load bookmark state: ${error.message}`);
             }
+        }
+    }
+
+    /**
+     * The LMS answers a second request to the fetch URL, as after a page reload,
+     * with 200 and an error instead of a token (cmi5 8.2.3). @xapi/cmi5 would
+     * go on without one.
+     */
+    _requireAuthToken() {
+        const getToken = this._cmi5.getAuthTokenFromLMS;
+        if (typeof getToken !== 'function') return;
+        this._cmi5.getAuthTokenFromLMS = async fetchUrl => {
+            const token = await getToken.call(this._cmi5, fetchUrl);
+            if (!token) throw new Error('The LMS gave no launch token: already used or expired');
+            return token;
+        };
+    }
+
+    /**
+     * Looks up the outcomes whose delivery the last session could not confirm.
+     * Sending them again would be refused, or recorded twice, if they did arrive.
+     * Without an answer they stay unconfirmed and are sent again.
+     */
+    async _confirmOutcomes() {
+        const { completeId, resultId, result } = this._unconfirmedOutcomes || {};
+        const [isCompleteStored, isResultStored] = await Promise.all([completeId, resultId].map(id => this._isStored(id)));
+        if (isCompleteStored) {
+            this._sentComplete = true;
+            this._settleUnconfirmed('completed');
+        }
+        if (isResultStored) {
+            this._sentResult = true;
+            this._sentSuccessStatus = result;
+            this._resultPending = false;
+            this._settleUnconfirmed(result);
+        }
+        if (isCompleteStored || isResultStored) this._bookmarkDirty = true;
+    }
+
+    async _isStored(statementId) {
+        if (!statementId) return false;
+        let timer;
+        try {
+            const timeout = new Promise(resolve => { timer = setTimeout(resolve, STATEMENT_TIMEOUT_MS); });
+            const response = await Promise.race([this._cmi5.xapi.getStatement({ statementId }), timeout]);
+            return response?.data?.id === statementId;
+        } catch (error) {
+            if (httpStatus(error) !== 404) logger.warn('[Cmi5Driver] Could not look up an unconfirmed outcome:', error?.message);
+            return false;
+        } finally {
+            clearTimeout(timer);
         }
     }
 
@@ -1139,19 +1224,66 @@ export class Cmi5Driver extends HttpDriverBase {
         return statement;
     }
 
+    /**
+     * Sends an objective, interaction, assessment, comment or slide statement.
+     * One request at a time, so they are stored in order and a submitted exam
+     * doesn't open a connection per question: what is reported meanwhile goes
+     * out together in the next one.
+     * @returns {Promise<void>} Settles once the LRS answered for this statement
+     */
+    _sendDetailStatement(statement) {
+        return new Promise((resolve, reject) => {
+            this._detailQueue.push({ statement, resolve, reject });
+            if (!this._isSendingDetails) void this._sendDetailQueue();
+        });
+    }
+
+    async _sendDetailQueue() {
+        this._isSendingDetails = true;
+        await null; // Collects the statements of the same event
+        while (this._detailQueue.length) {
+            const batch = this._detailQueue.splice(0, DETAIL_BATCH_SIZE);
+            try {
+                await this._postDetails(batch.map(({ statement }) => statement));
+                batch.forEach(({ resolve }) => resolve());
+            } catch (error) {
+                // The LRS refuses a request as a whole: find the statement it is about
+                if (batch.length > 1 && isClientRejection(error)) await this._sendDetailsOneByOne(batch);
+                else batch.forEach(({ reject }) => reject(error));
+            }
+        }
+        this._isSendingDetails = false;
+    }
+
+    async _sendDetailsOneByOne(batch) {
+        for (const { statement, resolve, reject } of batch) {
+            await this._postDetails([statement]).then(resolve, reject);
+        }
+    }
+
+    async _postDetails(statements) {
+        if (statements.length === 1) await this._cmi5.sendXapiStatement(statements[0]);
+        else await this._cmi5.xapi.sendStatements({ statements });
+    }
+
     _activityObjectId(activityId, collection, itemId) {
         const base = String(activityId).replace(/\/$/, '');
         return `${base}/${collection}/${encodeURIComponent(String(itemId))}`;
     }
 
-    /**
-     * Mastery score from launch data, or null. Mirrors @xapi/cmi5, which treats
-     * any value that coerces to a number as a mastery score.
-     */
+    /** Mastery score from launch data, or null. */
     _getMasteryScore() {
         const raw = this._cmi5?.getLaunchData?.()?.masteryScore;
-        if (raw === undefined || Number.isNaN(Number(raw))) return null;
+        if (raw === undefined || raw === null || raw === '' || Number.isNaN(Number(raw))) return null;
         return Number(raw);
+    }
+
+    /**
+     * Some LMSs send `masteryScore: null` for a course without one. @xapi/cmi5
+     * reads that as 0: it would refuse a Passed that has no score.
+     */
+    _dropEmptyMasteryScore() {
+        if (this._getMasteryScore() === null) delete this._cmi5.getLaunchData?.()?.masteryScore;
     }
 
     /**
@@ -1243,7 +1375,7 @@ export class Cmi5Driver extends HttpDriverBase {
         let failure = null;
         if (this._completionStatus === 'completed' && !this._sentComplete) {
             try {
-                await this._sendLifecycleStatement('completed', null, () => this._cmi5.complete());
+                await this._sendLifecycleStatement('completed', null, () => this._cmi5.complete(this._keepingStatement('completed', null)));
                 this._sentComplete = true;
                 logger.debug('[Cmi5Driver] Sent Completed statement');
                 await this._persistSentFlags();
@@ -1261,8 +1393,8 @@ export class Cmi5Driver extends HttpDriverBase {
             this._resultPending = false; // A score reported while sending sets it again
             try {
                 await this._sendLifecycleStatement(verb, score, () => (verb === 'passed'
-                    ? this._cmi5.pass(scoreObj)
-                    : this._cmi5.fail(scoreObj)));
+                    ? this._cmi5.pass(scoreObj, this._keepingStatement(verb, score))
+                    : this._cmi5.fail(scoreObj, this._keepingStatement(verb, score))));
             } catch (error) {
                 this._resultPending = true;
                 throw error;
@@ -1274,6 +1406,24 @@ export class Cmi5Driver extends HttpDriverBase {
             await this._persistSentFlags();
         }
         if (failure) throw failure;
+    }
+
+    /** The outcome statement already built in this session for the same result. */
+    _builtOutcome(verb, score) {
+        const built = this._outcomeStatements.get(verb);
+        return built && built.score === score ? built.statement : null;
+    }
+
+    /** Options for @xapi/cmi5 that send the statement of the first attempt again. */
+    _keepingStatement(verb, score) {
+        return {
+            transform: statement => {
+                const built = this._builtOutcome(verb, score);
+                if (built) return built;
+                this._outcomeStatements.set(verb, { score, statement });
+                return statement;
+            }
+        };
     }
 
     /**
@@ -1294,7 +1444,9 @@ export class Cmi5Driver extends HttpDriverBase {
                         complete: false,
                         result: null,
                         ...unconfirmed,
-                        ...(isComplete ? { complete: true } : { result: verb, score })
+                        ...(isComplete
+                            ? { complete: true, completeId: this._outcomeStatements.get(verb)?.statement.id }
+                            : { result: verb, score, resultId: this._outcomeStatements.get(verb)?.statement.id })
                     };
                     this._bookmarkDirty = true;
                 }
@@ -1302,10 +1454,19 @@ export class Cmi5Driver extends HttpDriverBase {
             }
             logger.warn(`[Cmi5Driver] LMS rejected resend of an unconfirmed ${verb} statement; treating it as already recorded`);
         }
-        if (this._unconfirmedOutcomes) {
-            const { score: savedScore, ...remaining } = { ...this._unconfirmedOutcomes, ...(isComplete ? { complete: false } : { result: null }) };
-            if (remaining.result && savedScore !== undefined) remaining.score = savedScore;
-            this._unconfirmedOutcomes = remaining.complete || remaining.result ? remaining : null;
+        this._settleUnconfirmed(verb);
+    }
+
+    /** The LMS has this outcome: its delivery is no longer in doubt. */
+    _settleUnconfirmed(verb) {
+        const unconfirmed = this._unconfirmedOutcomes;
+        if (!unconfirmed) return;
+        if (verb === 'completed') {
+            this._unconfirmedOutcomes = unconfirmed.result ? { ...unconfirmed, complete: false, completeId: undefined } : null;
+        } else {
+            this._unconfirmedOutcomes = unconfirmed.complete
+                ? { complete: true, completeId: unconfirmed.completeId, result: null }
+                : null;
         }
     }
 

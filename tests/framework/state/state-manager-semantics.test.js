@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
         setBookmark: vi.fn(),
         reportCompletion: vi.fn(),
         reportSuccess: vi.fn(),
+        reportHeldResult: vi.fn(),
         reportScore: vi.fn(),
         reportProgress: vi.fn(),
         setExitMode: vi.fn(),

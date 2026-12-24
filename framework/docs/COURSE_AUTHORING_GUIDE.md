@@ -715,6 +715,8 @@ Add a `.js` file to `course/interactions/` that exports a `schema` with a `type`
 
 ### Saved Answers
 
+Create interactions inside the slide's `render()`, not at the top of the file. An interaction created at the top of the file doesn't get its saved answers back.
+
 Practice answers are saved as the learner works and restored when they return to the slide. A checked answer comes back with its feedback. If the learner changed it after checking, it comes back unchecked; after Reset, the question comes back blank. None of this undoes engagement progress: an interaction answered correctly once stays correct for `requireCorrect`.
 
 ### Interaction Methods
