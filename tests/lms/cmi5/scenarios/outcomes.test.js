@@ -11,7 +11,7 @@ describe('scored course (moveOn Completed)', () => {
         const course = await learner.launch();
         await course.waitForSlide('welcome');
         await course.next('practice');
-        await course.click('practice-choice-choice-0');
+        await course.choose('practice-choice-choice-0');
         await course.click('practice-choice-check-answer');
         await course.next('lab');
         await course.next('exam');

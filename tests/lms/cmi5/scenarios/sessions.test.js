@@ -34,7 +34,7 @@ describe('leaving partway and resuming', () => {
         course.comment = 'A comment halfway';
         await course.click('feedback');
         await course.next('practice');
-        await course.click('practice-choice-choice-1');
+        await course.choose('practice-choice-choice-1');
         await course.click('practice-choice-check-answer');
         await course.type('practice-typed-blank-0', 'Lyon');
         await course.exit();

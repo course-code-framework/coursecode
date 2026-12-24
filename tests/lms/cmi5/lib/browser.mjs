@@ -71,6 +71,11 @@ export class CourseWindow {
         await this._click(testId(id));
     }
 
+    /** Radio buttons are drawn by their label; the input itself is invisible. */
+    async choose(id) {
+        await this._click(`label:has(${testId(id)})`);
+    }
+
     async type(id, text) {
         await this._click(testId(id));
         await this.page.$eval(testId(id), input => input.select());
@@ -110,18 +115,19 @@ export class CourseWindow {
 
     /** Answers the question on screen. */
     async answer(question, isRight) {
-        const [right, wrong] = {
-            choice: [['q-choice-choice-0'], ['q-choice-choice-1']],
-            truefalse: [['q-truefalse-choice-true'], ['q-truefalse-choice-false']],
-            matching: [
-                ['q-matching-match-item-dog', 'q-matching-match-target-dog', 'q-matching-match-item-cat', 'q-matching-match-target-cat'],
-                ['q-matching-match-item-dog', 'q-matching-match-target-cat', 'q-matching-match-item-cat', 'q-matching-match-target-dog']
-            ]
-        }[question] || [];
-        if (question === 'fillin') return this.type('q-fillin-blank-0', isRight ? 'blue' : 'green');
-        if (question === 'numeric') return this.type('q-numeric-input', isRight ? '7' : '8');
-        for (const id of isRight ? right : wrong) await this.click(id);
-        return undefined;
+        switch (question) {
+            case 'choice': return this.choose(`q-choice-choice-${isRight ? 0 : 1}`);
+            case 'truefalse': return this.choose(`q-truefalse-choice-${isRight}`);
+            case 'fillin': return this.type('q-fillin-blank-0', isRight ? 'blue' : 'green');
+            case 'numeric': return this.type('q-numeric-input', isRight ? '7' : '8');
+            case 'matching':
+                for (const [item, target] of isRight ? [['dog', 'dog'], ['cat', 'cat']] : [['dog', 'cat'], ['cat', 'dog']]) {
+                    await this.click(`q-matching-match-item-${item}`);
+                    await this.click(`q-matching-match-target-${target}`);
+                }
+                return undefined;
+            default: throw new Error(`Unknown question: ${question}`);
+        }
     }
 
     /** Takes the exam from its first question, with this many right answers (20% each). */
@@ -176,7 +182,7 @@ export class CourseWindow {
     async confirmExit({ comment, stars } = {}) {
         await this._click('#exitBtn:not([disabled])');
         const confirm = await this.page.waitForSelector(`${testId('modal-exit-confirm')}, ${testId('modal-complete-confirm')}`, { visible: true });
-        if (stars) await this._click(`#completion-rating-container input[value="${stars}"]`);
+        if (stars) await this._click(`#completion-rating-container label:has(input[value="${stars}"])`);
         if (comment) await this.type('completion-comments', comment);
         await this.click(await confirm.evaluate(element => element.dataset.testid));
     }
