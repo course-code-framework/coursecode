@@ -18,6 +18,12 @@
     --header-bg: var(--color-primary);
 }
 
+/* Dark mode header pair: keeps the primary header background alongside the
+   dark theme's header text (design-tokens.css sets both at 0,2,0). */
+[data-layout="traditional"][data-theme="dark"] {
+    --header-bg: var(--color-primary);
+}
+
 /* Ensure all elements are visible in traditional layout */
 [data-layout="traditional"] .course-header {
     display: flex;

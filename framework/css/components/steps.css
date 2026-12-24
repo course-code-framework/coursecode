@@ -38,12 +38,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-secondary) 100%);
-  color: var(--color-white);
+  /* Secondary-only gradient whose far end moves away from the foreground, so
+     --color-on-secondary keeps contrast across the whole circle (a
+     primary-to-secondary gradient has no single foreground that does). */
+  background: var(--gradient-secondary);
+  color: var(--color-on-secondary);
   border-radius: 50%;
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
-  box-shadow: 0 4px 12px var(--color-primary-alpha-30);
+  box-shadow: 0 4px 12px var(--color-secondary-alpha-30);
 }
 
 [data-component="steps"] .step-content {

@@ -112,6 +112,11 @@
  *   any LMS format on demand from the universal build — no rebuild needed.
  *   Authors deploying to the cloud do not need to set a format here.
  * 
+ * BRANDING:
+ *   { logo: 'assets/images/logo.svg', logoAlt: str, companyName: str, courseTitle: str }
+ *   logo is relative to course/ like slide assets ('assets/...'); './course/assets/...' also works.
+ *   The file must be in course/assets/ (or an https:// URL). Lint flags unsafe or missing logos.
+ *
  * NAVIGATION.HEADER:
  *   { enabled: bool }  // Show/hide course header bar. Canvas layout hides by default.
  * 
@@ -129,6 +134,7 @@
  * 
  * ENVIRONMENT.DEVELOPMENT:
  *   { disableGating: bool, showSlideIndicator: bool }  // disableGating bypasses all navigation gating during dev
+ *   (ignored by `coursecode preview --learner-preview`, which enforces gating as a learner would meet it)
  */
 
 export const courseConfig = {

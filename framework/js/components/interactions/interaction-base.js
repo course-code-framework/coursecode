@@ -351,6 +351,21 @@ export function displayFeedback(container, id, message, type = 'info') {
 }
 
 /**
+ * Picks the author's custom message from a `feedback: { correct, incorrect }`
+ * config for the given outcome, or the built-in fallback when none is set.
+ * Only non-empty strings count. The message is shown as plain text:
+ * displayFeedback() escapes it, so author markup is never parsed as HTML.
+ * @param {object|undefined} feedback - The interaction's `feedback` config
+ * @param {'correct'|'incorrect'} outcome
+ * @param {string} fallback - Built-in message used when no custom one is set
+ * @returns {string}
+ */
+export function resolveFeedbackMessage(feedback, outcome, fallback) {
+    const message = feedback && typeof feedback === 'object' ? feedback[outcome] : undefined;
+    return typeof message === 'string' && message.trim() !== '' ? message : fallback;
+}
+
+/**
  * Clears feedback from an interaction.
  */
 export function clearFeedback(container, id) {

@@ -9,7 +9,8 @@ import {
     validateContainer,
     escapeCssSelector,
     registerCoreInteraction,
-    parseResponse
+    parseResponse,
+    resolveFeedbackMessage
 } from './interaction-base.js';
 
 // Metadata for drag-drop interaction type
@@ -98,7 +99,7 @@ export const schema = {
 export function createDragDropQuestion(config) {
     validateAgainstSchema(config, schema);
 
-    const { id, prompt, items, dropZones, controlled = false } = config;
+    const { id, prompt, items, dropZones, controlled = false, feedback } = config;
 
     // Validate items and dropZones arrays
     if (!Array.isArray(items) || items.length === 0) {
@@ -295,9 +296,22 @@ export function createDragDropQuestion(config) {
             const evaluation = questionObj.evaluate(placements);
 
             if (evaluation.correct) {
-                displayFeedback(_container, id, 'Excellent! All items are in the correct zones.', 'correct');
+                const message = resolveFeedbackMessage(feedback, 'correct', 'Excellent! All items are in the correct zones.');
+                displayFeedback(_container, id, message, 'correct');
             } else {
-                displayFeedback(_container, id, `${Math.round(evaluation.score * 100)}% correct. Review your placements.`, 'incorrect');
+                const message = resolveFeedbackMessage(
+                    feedback,
+                    'incorrect',
+                    `${Math.round(evaluation.score * 100)}% correct. Review your placements.`
+                );
+                displayFeedback(_container, id, message, 'incorrect');
+            }
+
+            // Practice only: mark each misplaced card. Controlled (assessment)
+            // instances never mark cards, so per-card correctness can't leak.
+            clearPlacementMarks(_container);
+            if (!controlled) {
+                markIncorrectPlacements(_container, id, evaluation.results);
             }
 
             return evaluation;
@@ -306,6 +320,7 @@ export function createDragDropQuestion(config) {
         reset: () => {
             validateContainer(_container, id);
 
+            clearPlacementMarks(_container);
             const zoneContents = _container.querySelectorAll('.drop-zone .zone-content');
             zoneContents.forEach(zone => zone.innerHTML = '');
 
@@ -348,6 +363,7 @@ export function createDragDropQuestion(config) {
             }
 
             // Reset to clean state
+            clearPlacementMarks(_container);
             const zones = _container.querySelectorAll('.drop-zone .zone-content');
             zones.forEach(zone => zone.innerHTML = '');
             _container.querySelectorAll('.drag-items .drag-item').forEach(item => setBankItemVisible(item, true));
@@ -558,6 +574,14 @@ function performDrop(container, state, item, zone) {
         throw new Error('Drop zone content element not found');
     }
 
+    // Dropping a placed card back into its own zone changes nothing. This also
+    // keeps a keyboard selection (Enter on a placed card bubbles to its zone)
+    // and the card's incorrect-placement mark.
+    if (item.classList.contains('dropped') && zone.contains(item)) {
+        state.draggedElement = null;
+        return;
+    }
+
     // Check max items limit
     const maxItems = parseInt(zone.dataset.maxItems) || 1;
     const currentItems = zoneContent.querySelectorAll('.drag-item.dropped');
@@ -602,6 +626,64 @@ function setBankItemVisible(item, visible) {
     item.classList.toggle('hidden', !visible);
 }
 
+const INCORRECT_PLACEMENT_CLASS = 'placement-incorrect';
+const PLACEMENT_MARK_SELECTOR = '.placement-mark';
+
+/**
+ * Marks each card placed in a zone that doesn't accept it, after a practice
+ * Check Answer. The mark isn't color alone: a ✗ icon, a dashed border and
+ * screen-reader text ("incorrect placement", part of the card's accessible
+ * name). Correct and unplaced cards are left as they are.
+ * @param {HTMLElement} container
+ * @param {string} interactionId
+ * @param {Array<{itemId: string, zoneId: string, correct: boolean}>} results - From evaluate()
+ */
+function markIncorrectPlacements(container, interactionId, results = []) {
+    results.filter(result => !result.correct).forEach(({ itemId, zoneId }) => {
+        const card = container.querySelector(
+            `.drop-zone[data-zone-id="${escapeCssSelector(zoneId)}"] .drag-item.dropped[data-item-id="${escapeCssSelector(itemId)}"]`
+        );
+        if (!card) return;
+
+        card.classList.add(INCORRECT_PLACEMENT_CLASS);
+        card.dataset.placement = 'incorrect';
+
+        const mark = document.createElement('span');
+        mark.className = 'placement-mark';
+        mark.dataset.testid = `${interactionId}-placement-incorrect-${itemId}`;
+
+        const icon = document.createElement('span');
+        icon.className = 'placement-mark-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = '✗';
+
+        const label = document.createElement('span');
+        label.className = 'sr-only';
+        label.textContent = '(incorrect placement)';
+
+        mark.append(icon, label);
+        card.insertBefore(mark, card.querySelector('.remove-item'));
+    });
+}
+
+/**
+ * Removes the incorrect-placement mark from one card.
+ * @param {HTMLElement} card
+ */
+function clearPlacementMark(card) {
+    card.classList.remove(INCORRECT_PLACEMENT_CLASS);
+    delete card.dataset.placement;
+    card.querySelectorAll(PLACEMENT_MARK_SELECTOR).forEach(mark => mark.remove());
+}
+
+/**
+ * Removes every incorrect-placement mark in the interaction.
+ * @param {HTMLElement} container
+ */
+function clearPlacementMarks(container) {
+    container.querySelectorAll(`.drag-item.${INCORRECT_PLACEMENT_CLASS}`).forEach(clearPlacementMark);
+}
+
 /**
  * Markup for an item placed in a zone (initial render).
  */
@@ -621,6 +703,8 @@ function renderDroppedItemHtml(interactionId, item) {
 function createDroppedItem(interactionId, sourceItem) {
     const itemId = sourceItem.dataset.itemId;
     const placedItem = sourceItem.cloneNode(true);
+    // A moved card starts unmarked: its old check result no longer applies
+    clearPlacementMark(placedItem);
     placedItem.classList.add('dropped');
     placedItem.classList.remove('keyboard-selected', 'hidden', 'touch-dragging');
     placedItem.style.display = '';
