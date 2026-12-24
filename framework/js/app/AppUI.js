@@ -9,6 +9,7 @@ import { createLikertQuestion } from '../components/interactions/likert.js';
 import { iconManager } from '../utilities/icons.js';
 import { shouldBypassGating } from '../navigation/navigation-helpers.js';
 import { renderBrand } from '../utilities/brand-logo.js';
+import { escapeHTML } from '../utilities/utilities.js';
 
 // The HTML for the completion modal's feedback section is complex, so it's defined here as a template.
 const completionFeedbackTemplate = `
@@ -148,27 +149,16 @@ export function initAppUI() {
     // Listen for course status changes to update exit button appearance
     eventBus.on('course:statusChanged', _handleCourseStatusChanged);
 
-    // Global Error Listener for SCORM Connection Issues
-    // This bridges the gap between low-level connection errors and user awareness.
-    eventBus.on('scorm:error', (errorData) => {
-        // Only notify for critical connection/save errors that affect data persistence
-        // We filter out minor warnings or handled recoveries to avoid noise.
-        const criticalOperations = ['Commit', 'SetValue', 'Initialize', 'Terminate'];
-
-        if (criticalOperations.includes(errorData.operation)) {
-            logger.error('[AppUI] Critical SCORM Error detected:', JSON.stringify(errorData, null, 2));
-
-            // Format a user-friendly message
-            let userMessage = 'Connection error: Your progress may not be saved.';
-
-            if (errorData.operation === 'Commit' || errorData.operation === 'SetValue') {
-                userMessage = 'Failed to save progress. Please check your internet connection.';
-            } else if (errorData.operation === 'Initialize') {
-                userMessage = 'Course failed to connect to the LMS. Progress will not be tracked.';
-            }
-
-            showNotificationComponent(userMessage, 'error', 5000);
-        }
+    // Tell the learner when their progress isn't reaching the LMS. Failed commits
+    // are retried automatically, so notify once until a save succeeds again.
+    let saveFailureShown = false;
+    eventBus.on('state:commitFailed', () => {
+        if (saveFailureShown || AppState.isExitInProgress()) return; // exiting reports its own failure
+        saveFailureShown = true;
+        showNotificationComponent('Failed to save progress. Please check your internet connection.', 'error', 5000);
+    });
+    eventBus.on('state:commitSuccess', () => {
+        saveFailureShown = false;
     });
 
 
@@ -230,7 +220,7 @@ export function hideModal() {
  * @param {string} [type='info'] - The type of notification ('info', 'success', 'warning', 'error').
  * @param {number} [duration=5000] - How long the notification should be visible (in ms).
  */
-export function showNotification(message, type = 'info', duration = 5000) {
+export function showNotification(message, type = 'info', duration) {
     showNotificationComponent(message, type, duration);
 }
 
@@ -279,7 +269,7 @@ export function showErrorModal(options = {}) {
         detailsHtml = `
             <details class="mt-4">
                 <summary class="cursor-pointer text-sm text-gray-600">Technical Details</summary>
-                <pre class="mt-2 p-3 bg-gray-100 rounded text-xs overflow-auto max-h-40">${details}</pre>
+                <pre class="mt-2 p-3 bg-gray-100 rounded text-xs overflow-auto max-h-40">${escapeHTML(String(details))}</pre>
             </details>
         `;
     }
@@ -294,12 +284,14 @@ export function showErrorModal(options = {}) {
     }
 
     // Show the modal directly (no need for a static definition)
+    // Initialization can fail before initAppUI() has set the modal system up
+    Modal.setup();
     AppState.setCurrentModal('error');
     Modal.show({
         title,
         body: `
             <div class="callout callout-danger mb-4" role="alert">
-                <p>${message}</p>
+                <p>${escapeHTML(String(message))}</p>
             </div>
             ${contactHtml}
             ${detailsHtml}
@@ -420,6 +412,8 @@ export function toggleSidebar() {
 }
 
 export function closeSidebar() {
+    // The collapsed sidebar is hidden, so focus left inside it would be lost
+    if (sidebar.contains(document.activeElement)) sidebarToggle.focus();
     sidebar.classList.add('collapsed');
     AppState.setSidebarCollapsed(true);
     sidebarToggle.setAttribute('aria-expanded', 'false');
@@ -430,6 +424,7 @@ export function closeSidebar() {
 
 export function openSidebar() {
     sidebar.classList.remove('collapsed');
+    AppState.setSidebarCollapsed(false);
     sidebarToggle.setAttribute('aria-expanded', 'true');
     if (sidebarBackdrop) {
         sidebarBackdrop.classList.add('visible');
@@ -581,13 +576,13 @@ function _setExitButtonToNormalMode() {
     });
 }
 
-function _lockApplicationForExit() {
+function _lockApplicationForExit({ completed = true } = {}) {
     AppState.setCourseExitLocked(true);
     AppState.setExitInProgress(true);
 
     if (exitButton) {
         exitButton.removeAttribute('data-action');
-        exitButton.innerHTML = iconManager.getIcon('check-circle') + 'Course Complete';
+        exitButton.innerHTML = iconManager.getIcon('check-circle') + (completed ? 'Course Complete' : 'Session Closed');
         exitButton.disabled = true;
         exitButton.classList.remove('btn-secondary');
         exitButton.classList.add('btn-success');

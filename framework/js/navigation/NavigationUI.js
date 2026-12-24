@@ -7,6 +7,7 @@
 
 import { logger } from '../utilities/logger.js';
 import { iconManager } from '../utilities/icons.js';
+import { escapeHTML } from '../utilities/utilities.js';
 
 // Cache DOM elements for performance
 const navMenu = document.getElementById('menu');
@@ -186,7 +187,7 @@ function renderMenuItems(items, visitedSlides, accessibilityMap) {
                 <li class="nav-section ${expandedClass} ${collapsibleClass} ${allLockedClass}" data-section-id="${item.id}" data-testid="nav-section-${item.id}">
                     <button class="section-toggle" aria-expanded="${item.defaultExpanded}" aria-controls="section-${item.id}" data-testid="nav-section-toggle-${item.id}">
                         ${item.icon ? `<span class="section-icon" aria-hidden="true">${iconManager.getIcon(item.icon)}</span>` : ''}
-                        <span class="section-label">${item.label}</span>
+                        <span class="section-label">${escapeHTML(String(item.label))}</span>
                         <span class="toggle-indicator" aria-hidden="true">${iconManager.getIcon('chevron-right')}</span>
                     </button>
                     <ul class="section-children" id="section-${item.id}">
@@ -196,6 +197,7 @@ function renderMenuItems(items, visitedSlides, accessibilityMap) {
             `;
         } else {
             // Slide item
+            const label = escapeHTML(String(item.label));
             const visitedClass = visitedSlides.includes(item.id) ? 'visited' : '';
             const access = accessibilityMap.get(item.id);
             const isLocked = access && access.allowed === false;
@@ -204,16 +206,17 @@ function renderMenuItems(items, visitedSlides, accessibilityMap) {
             const tabIndex = isLocked ? 'tabindex="-1"' : '';
 
             // Use JS tooltip via data-tooltip attribute (no .tooltip class needed)
-            const tooltipData = isLocked && access.message ? `data-tooltip="${access.message}"` : '';
-            const ariaLabel = isLocked && access.message
-                ? `aria-label="Go to ${item.label} (${access.message})"`
-                : `aria-label="Go to ${item.label}"`;
+            const lockMessage = isLocked && access.message ? escapeHTML(access.message) : '';
+            const tooltipData = lockMessage ? `data-tooltip="${lockMessage}"` : '';
+            const ariaLabel = lockMessage
+                ? `aria-label="Go to ${label} (${lockMessage})"`
+                : `aria-label="Go to ${label}"`;
 
             return `
                 <li class="nav-item ${visitedClass} ${lockedClass}" data-slide-id="${item.id}" data-slide-index="${item.slideIndex}" data-action="nav-menu-item" data-testid="nav-menu-item-${item.id}">
                     <button type="button" ${ariaLabel} ${ariaDisabled} ${tabIndex} ${tooltipData}>
                         ${item.icon ? `<span class="slide-icon" aria-hidden="true">${iconManager.getIcon(item.icon)}</span>` : ''}
-                        <span class="slide-label">${item.label}</span>
+                        <span class="slide-label">${label}</span>
                         ${isLocked ? `<span class="lock-icon" aria-hidden="true">${iconManager.getIcon('lock')}</span>` : ''}
                     </button>
                 </li>
@@ -234,9 +237,8 @@ export function setActiveItem(slideId) {
     }
     if (!navMenu) return;
 
-    // Find the active item and its parent section
+    // Find the active item
     const activeItem = navMenu.querySelector(`.nav-item[data-slide-id="${slideId}"]`);
-    const activeSection = activeItem?.closest('.nav-section');
 
     // Update active state on all items
     const items = navMenu.querySelectorAll('.nav-item');
@@ -252,8 +254,8 @@ export function setActiveItem(slideId) {
         const toggle = section.querySelector('.section-toggle');
         if (!toggle) return;
 
-        if (section === activeSection) {
-            // Expand the section containing the active slide
+        if (activeItem && section.contains(activeItem)) {
+            // Expand every section (including outer ones) containing the active slide
             section.classList.add('expanded');
             toggle.setAttribute('aria-expanded', 'true');
         } else {
@@ -358,11 +360,29 @@ export function markAsUnvisited(slideId) {
 }
 
 /**
+ * Keeps a menu button's accessible name and tooltip in step with its lock state.
+ * @private
+ * @param {HTMLElement} button - The menu item's button
+ * @param {string|null} lockMessage - Why the slide is locked, or null when it isn't
+ */
+function _setLockMessage(button, lockMessage) {
+    const label = button.querySelector('.slide-label')?.textContent ?? '';
+    if (lockMessage) {
+        button.setAttribute('data-tooltip', lockMessage);
+        button.setAttribute('aria-label', `Go to ${label} (${lockMessage})`);
+    } else {
+        button.removeAttribute('data-tooltip');
+        button.setAttribute('aria-label', `Go to ${label}`);
+    }
+}
+
+/**
  * Marks a slide as locked (inaccessible) in the navigation menu.
  * @param {string} slideId - The ID of the slide to mark as locked.
+ * @param {string|null} [message] - Why it is locked (tooltip and accessible name).
  * @throws {Error} If slideId is invalid
  */
-export function markAsLocked(slideId) {
+export function markAsLocked(slideId, message = null) {
     if (!slideId || typeof slideId !== 'string') {
         throw new Error(`NavigationUI.markAsLocked: Invalid slideId: ${slideId}`);
     }
@@ -374,6 +394,7 @@ export function markAsLocked(slideId) {
         if (link) {
             link.setAttribute('aria-disabled', 'true');
             link.setAttribute('tabindex', '-1');
+            _setLockMessage(link, message);
 
             // Add lock icon if not already present
             if (!link.querySelector('.lock-icon')) {
@@ -404,6 +425,7 @@ export function markAsUnlocked(slideId) {
         if (link) {
             link.removeAttribute('aria-disabled');
             link.removeAttribute('tabindex');
+            _setLockMessage(link, null);
 
             // Remove lock icon if present
             const lockIcon = link.querySelector('.lock-icon');

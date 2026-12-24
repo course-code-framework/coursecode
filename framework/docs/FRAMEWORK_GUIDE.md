@@ -136,8 +136,8 @@ The browser only downloads the one chunk matching the meta tag. Unused driver ch
 
 | Command | Output | Contains |
 |---------|--------|---------|
-| `coursecode build` | `dist/` | Universal build + format manifest + meta tag stamped |
-| `coursecode build` (with `PACKAGE=true`) | `dist/` + ZIP | Same + format-specific ZIP for LMS upload |
+| `coursecode build` | `dist/` + ZIP | Universal build + format manifest + meta tag stamped, and a format-specific ZIP for LMS upload |
+| `coursecode build --no-zip` | `dist/` | Same without the ZIP |
 | `coursecode export html` | `<course-title>.html` | One portable learner file with an embedded standalone driver and course assets; no LMS manifest or server |
 | `coursecode preview --export` | `course-preview/` | Copy of `dist/` wrapped in stub player (for Netlify/GitHub Pages) |
 | `coursecode deploy` | Uploads `dist/` | Cloud hosts universal build, assembles format ZIPs on demand. Flags: `--promote` (force live), `--stage` (force staged), `--preview` (preview-only: production untouched, preview always moved), `--repair-binding` (clear stale local cloud binding first if the remote course was deleted). `--promote`/`--stage` are mutually exclusive; `--preview` stacks with either. **GitHub-linked courses**: production deploy blocked; only `--preview` allowed (see GitHub Source Guard below). |
@@ -362,7 +362,7 @@ Converts `.pptx` to a CourseCode project. Two paths for slide image acquisition:
 After images are acquired, the module:
 - Extracts text via `node-pptx-parser` → `course/references/converted/`
 - Scaffolds project via `create.js`
-- Removes template slides, generates `slide-XX.html` files (each an `<img class="img-contain">`)
+- Removes template slides, generates `slide-XX.js` files (each an `<img class="img-contain">`)
 - Writes `course-config.js` with `layout: 'presentation'`, no engagement tracking
 
 ---
@@ -564,12 +564,12 @@ When cloud meta tags are present, they **always win** — even if `course-config
 | Utility | Config Key | Meta Tag | Transport | Events |
 |---------|-----------|----------|-----------|--------|
 | `error-reporter.js` | `environment.errorReporting` | `cc-error-endpoint` | POST per error (60s dedup) | `*:error` (14 event types) |
-| `data-reporter.js` | `environment.dataReporting` | `cc-data-endpoint` | Batched POST + `sendBeacon` on unload | `assessment:submitted`, `objective:updated`, `interaction:recorded`, `course:statusChanged`, `channel:message` |
+| `data-reporter.js` | `environment.dataReporting` | `cc-data-endpoint` | Batched POST (max 100 records per request); `sendBeacon` or keepalive `fetch` on unload | `assessment:submitted`, `objective:updated`, `interaction:recorded`, `course:statusChanged`, `channel:message` |
 | `course-channel.js` | `environment.channel` | `cc-channel-endpoint` + `cc-channel-id` | POST to send, SSE to receive | `channel:message`, `channel:connected`, `channel:disconnected` |
 
 **Error Reporter** — Subscribes to all `*:error` events, deduplicates by domain+operation+message (60s window), POSTs to endpoint. Optional `enableUserReports: true` adds "Report Issue" to settings menu. `submitUserReport()` for programmatic user reports.
 
-**Data Reporter** — Queues assessment/objective/interaction/session/channel records, flushes on batch size (default 10) or timer (default 30s). `sendBeacon` fallback on page unload. Also listens to `course:statusChanged` (queues a `session` record on completion) and `channel:message` (queues a `channel` record). Exposes `CourseCode.reportData(type, data)` for course authors to send custom event types.
+**Data Reporter** — Queues assessment/objective/interaction/session/channel records, flushes on batch size (default 10) or timer (default 30s). On page unload it uses `sendBeacon` for same-origin endpoints and keepalive `fetch` otherwise, because browsers block JSON beacons to cross-origin endpoints that allow any origin. Also listens to `course:statusChanged` (queues a `session` record on completion) and `channel:message` (queues a `channel` record). Exposes `CourseCode.reportData(type, data)` for course authors to send custom event types.
 
 **Course Channel** — Generic pub/sub pipe. `sendChannelMessage(data)` POSTs any JSON to `endpoint/channelId`. SSE listener on same URL bridges incoming messages to EventBus. Exponential backoff reconnect (1s → 30s cap). Content-agnostic — the relay is a dumb fan-out router.
 
@@ -857,7 +857,7 @@ environment: {
 | **Assessments** | `getAssessmentState()` | `{id, view, questionIndex, question, actions, modalOpen, attempts, lastResults}` or `null` |
 | | `assessmentAction(action, {questionIndex}?)` | Presses that assessment button (`start`, `next`, `submit`, …) and resolves with the new state |
 | | `answerAssessmentQuestion(id, response)` | Answers the question on screen; graded on submit |
-| **Navigation** | `getCourseStructure()` | Structure array from config |
+| **Navigation** | `getToc()` | Flat list of slides from the config structure |
 | | `getCurrentSlide()` | Current slide ID or null |
 | | `goToSlide(slideId, context?)` | Navigate with optional context |
 | **Engagement** | `getEngagementState()` | `{complete, tracked, requirements}` |
@@ -871,10 +871,8 @@ environment: {
 | | `removeFlag(key)` | Remove flag |
 | **Audio** | `getAudioState()` | `{currentSrc, position, isPlaying, isMuted, duration}` |
 | | `hasAudio()` | Check if audio loaded |
-| | `playAudio()` / `pauseAudio()` / `toggleAudio()` | Playback control |
-| | `restartAudio()` | Restart from beginning |
-| | `seekAudio(seconds)` / `seekAudioToPercentage(pct)` | Seek |
-| | `toggleAudioMute()` / `setAudioMuted(bool)` | Mute control |
+| | `simulateAudioComplete()` | Mark the loaded narration as listened to (testing) |
+| | `isAudioCompletedForContext(contextId)` | Whether that narration was completed |
 | | `getAudioProgress()` | Playback percentage |
 | **Observability** | `getAutomationTrace()` | `[{timestamp, action, ...}, ...]` |
 | | `clearAutomationTrace()` | Clears trace log |

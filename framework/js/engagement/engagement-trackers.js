@@ -230,21 +230,29 @@ export function trackScrollDepth(slideId, percentage) {
 // Active Selection Persistence
 // =========================================================================
 
-/** Save the currently active tab so it can be restored on revisit. */
-export function saveActiveTab(slideId, tabId) {
+/**
+ * Save the currently active tab so it can be restored on revisit.
+ * @param {string[]} [groupTabIds] - Every tab in the same group, so each group on a slide keeps its own
+ */
+export function saveActiveTab(slideId, tabId, groupTabIds = []) {
     if (!slideId || !tabId) return;
     const state = this._getState();
     if (!state[slideId]) return;
-    state[slideId].tracked.activeTab = tabId;
+    const tracked = state[slideId].tracked;
+    tracked.activeTab = tabId;
+    if (groupTabIds.length) {
+        tracked.activeTabs = [...(tracked.activeTabs || []).filter(id => !groupTabIds.includes(id)), tabId];
+    }
     this._setState(state);
 }
 
-/** Get the last active tab for a slide, or null if none saved. */
-export function getActiveTab(slideId) {
+/** Get the last active tab for a slide (or for one group of tabs on it), or null if none saved. */
+export function getActiveTab(slideId, groupTabIds = []) {
     if (!slideId) return null;
     const state = this._getState();
     if (!state[slideId]) return null;
-    return state[slideId].tracked.activeTab ?? null;
+    const { activeTab, activeTabs } = state[slideId].tracked;
+    return activeTabs?.find(id => groupTabIds.includes(id)) ?? activeTab ?? null;
 }
 
 // =========================================================================

@@ -67,49 +67,136 @@ export function loadNarrationCache(cacheFile) {
  * @param {string} audioDir - Directory where .mp3 files are written.
  */
 export function parseSlideNarration(filePath, baseName, audioDir) {
-    let content = fs.readFileSync(filePath, 'utf-8');
+    const content = fs.readFileSync(filePath, 'utf-8');
+    const start = findNarrationValue(content);
+    if (start === -1) return null;
 
-    // Remove block comments (/* ... */) to avoid matching JSDoc examples
-    content = content.replace(/\/\*[\s\S]*?\*\//g, '');
-    // Remove single-line comments
-    content = content.replace(/\/\/.*$/gm, '');
-
-    // Match the full narration export up to the next top-level statement
-    const exportMatch = content.match(
-        /export\s+const\s+narration\s*=\s*([\s\S]*?);(?=\s*(?:export|async\s+function|function|const|let|var|class|\/\/|\/\*|$))/
-    );
-
-    if (!exportMatch) return null;
-
-    const exportValue = exportMatch[1].trim();
-
-    // Case 1: template literal — export const narration = `text`;
-    if (exportValue.startsWith('`') && exportValue.endsWith('`')) {
+    // Case 1: string or template literal — export const narration = `text`;
+    const literal = readString(content, start);
+    if (literal) {
         return [{
             key: 'slide',
-            text: exportValue.slice(1, -1).trim(),
+            text: literal.value.trim(),
             settings: {},
             outputPath: narrationAudioPath(audioDir, baseName, 'slide')
         }];
     }
 
-    // Case 2: quoted string
-    if ((exportValue.startsWith('"') && exportValue.endsWith('"')) ||
-        (exportValue.startsWith("'") && exportValue.endsWith("'"))) {
-        return [{
-            key: 'slide',
-            text: exportValue.slice(1, -1).trim(),
-            settings: {},
-            outputPath: narrationAudioPath(audioDir, baseName, 'slide')
-        }];
-    }
-
-    // Case 3: object — multi-key or { text, ...settings }
-    if (exportValue.startsWith('{')) {
-        return parseNarrationObject(exportValue, baseName, audioDir);
+    // Case 2: object — multi-key or { text, ...settings }
+    if (content[start] === '{') {
+        return parseNarrationObject(content.slice(start), baseName, audioDir);
     }
 
     return null;
+}
+
+/** Index of the value in `export const narration = <value>`, or -1. */
+function findNarrationValue(content) {
+    const exportRegex = /^[ \t]*export\s+const\s+narration\s*=/gm;
+    let match;
+    while ((match = exportRegex.exec(content)) !== null) {
+        const before = content.slice(0, match.index);
+        const commentStart = before.lastIndexOf('/*');
+        // Only a comment opening its own line counts: slides contain strings like 'image/*'
+        const inComment = commentStart > before.lastIndexOf('*/') &&
+            /(^|\n)[ \t]*$/.test(before.slice(0, commentStart));
+        if (!inComment) return skipTrivia(content, exportRegex.lastIndex);
+    }
+    return -1;
+}
+
+/** Skip whitespace and comments. */
+function skipTrivia(src, index) {
+    const trivia = /(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/y;
+    trivia.lastIndex = index;
+    trivia.exec(src);
+    return trivia.lastIndex;
+}
+
+/**
+ * Read a quoted or template string (including 'a' + 'b' concatenation).
+ * Returns { value, end } or null when there is no complete string at index.
+ */
+function readString(src, index) {
+    const quote = src[index];
+    if (quote !== '`' && quote !== '"' && quote !== "'") return null;
+
+    let value = '';
+    let i = index + 1;
+    while (i < src.length && src[i] !== quote) {
+        if (src[i] === '\\') {
+            const [raw, replacement] = readEscape(src, i);
+            value += replacement;
+            i += raw.length;
+        } else {
+            value += src[i++];
+        }
+    }
+    if (i >= src.length) return null;
+
+    const afterQuote = i + 1;
+    const next = skipTrivia(src, afterQuote);
+    if (src[next] === '+') {
+        const rest = readString(src, skipTrivia(src, next + 1));
+        if (rest) return { value: value + rest.value, end: rest.end };
+    }
+    return { value, end: afterQuote };
+}
+
+function readEscape(src, index) {
+    const unicode = /\\(?:u\{([\da-f]+)\}|u([\da-f]{4})|x([\da-f]{2}))/iy;
+    unicode.lastIndex = index;
+    const match = unicode.exec(src);
+    if (match) {
+        return [match[0], String.fromCodePoint(parseInt(match[1] || match[2] || match[3], 16))];
+    }
+    const raw = src.startsWith('\\\r\n', index) ? '\\\r\n' : src.slice(index, index + 2);
+    const simple = { n: '\n', t: '\t', r: '\r', '\n': '', '\r': '' };
+    return [raw, simple[raw[1]] ?? raw.slice(1)];
+}
+
+/**
+ * Collect the key/value pairs of an object literal, including nested objects.
+ * Values that are neither strings nor numbers are skipped.
+ */
+function readObjectEntries(src, index, entries = [], depth = 0) {
+    let i = index + 1;
+    while (i < src.length) {
+        i = skipTrivia(src, i);
+        if (src[i] === '}') return { entries, end: i + 1 };
+
+        const keyString = readString(src, i);
+        const keyRegex = /[\w$]+/y;
+        keyRegex.lastIndex = i;
+        const key = keyString ? keyString.value : keyRegex.exec(src)?.[0];
+        const afterKey = key === undefined ? i : skipTrivia(src, keyString ? keyString.end : keyRegex.lastIndex);
+        if (key === undefined || src[afterKey] !== ':') {
+            i = Math.max(afterKey, i + 1);
+            continue;
+        }
+
+        i = skipTrivia(src, afterKey + 1);
+        const string = readString(src, i);
+        if (string) {
+            entries.push({ key, value: string.value, depth });
+            i = string.end;
+        } else if (src[i] === '{') {
+            i = readObjectEntries(src, i, entries, depth + 1).end;
+        } else {
+            const raw = /[^,}\n]*/y;
+            raw.lastIndex = i;
+            const value = raw.exec(src)[0].trim();
+            if (/^[-+]?[\d.]+$/.test(value)) entries.push({ key, value, depth, numeric: true });
+            i = raw.lastIndex;
+        }
+    }
+    return { entries, end: i };
+}
+
+/** 'language' is also a plausible modal/tab ID, so only a language code counts as a setting. */
+function isVoiceSetting({ key, value }) {
+    return VOICE_SETTING_KEYS.includes(key) ||
+        (key === 'language' && /^[a-z]{2,3}(-[a-z0-9]+)*$/i.test(value));
 }
 
 /**
@@ -118,63 +205,38 @@ export function parseSlideNarration(filePath, baseName, audioDir) {
  *      and { text: `...`, voice_id: '...' }
  */
 export function parseNarrationObject(objectStr, baseName, audioDir) {
-    const results = [];
-    const globalSettings = {};
+    const { entries } = readObjectEntries(objectStr, objectStr.indexOf('{'));
 
-    const settingPatterns = [
-        { key: 'voice_id', regex: /voice_id\s*:\s*['"]([^'"]+)['"]/ },
-        { key: 'voice', regex: /voice\s*:\s*['"]([^'"]+)['"]/ },
-        { key: 'model_id', regex: /model_id\s*:\s*['"]([^'"]+)['"]/ },
-        { key: 'model', regex: /model\s*:\s*['"]([^'"]+)['"]/ },
-        { key: 'stability', regex: /stability\s*:\s*([\d.]+)/ },
-        { key: 'similarity_boost', regex: /similarity_boost\s*:\s*([\d.]+)/ },
-        { key: 'speed', regex: /speed\s*:\s*([\d.]+)/ },
-        { key: 'rate', regex: /rate\s*:\s*['"]([^'"]+)['"]/ },
-        { key: 'pitch', regex: /pitch\s*:\s*['"]([^'"]+)['"]/ },
-        { key: 'style', regex: /style\s*:\s*['"]([^'"]+)['"]/ }
+    // Fixed key order: settings are part of the cached content hash
+    const settingOrder = [
+        'voice_id', 'voice', 'model_id', 'model', 'stability',
+        'similarity_boost', 'speed', 'rate', 'pitch', 'style', 'language'
     ];
-
-    for (const { key, regex } of settingPatterns) {
-        const match = objectStr.match(regex);
-        if (match) globalSettings[key] = match[1];
+    const globalSettings = {};
+    for (const key of settingOrder) {
+        const entry = entries.find(e => e.key === key && isVoiceSetting(e) && e.value);
+        if (entry) globalSettings[key] = entry.value;
     }
 
-    // Old format: { text: `...` } single narration with settings
-    const singleTextMatch = objectStr.match(/^\s*\{\s*text\s*:\s*`([\s\S]*?)`/);
-    if (singleTextMatch && !objectStr.match(/slide\s*:/)) {
+    // { text: `...` } single narration with settings
+    const single = entries.find(e => e.key === 'text' && e.depth === 0 && !e.numeric);
+    if (single && !entries.some(e => e.key === 'slide')) {
         return [{
             key: 'slide',
-            text: singleTextMatch[1].trim(),
+            text: single.value.trim(),
             settings: globalSettings,
             outputPath: narrationAudioPath(audioDir, baseName, 'slide')
         }];
     }
 
-    // Multi-key with template literals
-    const keyValueRegex = /(?:(['"])([\w-]+)\1|(\w+))\s*:\s*`([\s\S]*?)`/g;
-    let match;
-    while ((match = keyValueRegex.exec(objectStr)) !== null) {
-        const key = match[2] || match[3];
-        const text = match[4].trim();
-        if (VOICE_SETTING_KEYS.includes(key) || key === 'text') continue;
-        results.push({
-            key,
-            text,
-            settings: { ...globalSettings },
-            outputPath: narrationAudioPath(audioDir, baseName, key)
-        });
-    }
-
-    // Multi-key with quoted string values
-    const quotedValueRegex = /(?:(['"])([\w-]+)\1|(\w+))\s*:\s*(['"])([\s\S]*?)\4/g;
-    while ((match = quotedValueRegex.exec(objectStr)) !== null) {
-        const key = match[2] || match[3];
-        const text = match[5].trim();
-        if (VOICE_SETTING_KEYS.includes(key) || key === 'text') continue;
+    const results = [];
+    for (const entry of entries) {
+        const { key, value } = entry;
+        if (entry.numeric || isVoiceSetting(entry) || key === 'text') continue;
         if (results.some(r => r.key === key)) continue;
         results.push({
             key,
-            text,
+            text: value.trim(),
             settings: { ...globalSettings },
             outputPath: narrationAudioPath(audioDir, baseName, key)
         });

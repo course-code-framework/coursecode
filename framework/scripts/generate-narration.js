@@ -32,7 +32,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { getActiveProvider, printProviderHelp, listProviders as _listProviders } from './tts-providers/index.js';
 import {
     parseSlideNarration as parseSlideNarrationShared,
@@ -92,8 +92,9 @@ function loadEnv() {
                 const trimmed = line.trim();
                 if (trimmed && !trimmed.startsWith('#')) {
                     const [key, ...valueParts] = trimmed.split('=');
-                    const value = valueParts.join('=').replace(/^["']|["']$/g, '');
-                    process.env[key.trim()] = value;
+                    const value = valueParts.join('=').trim().replace(/^["']|["']$/g, '');
+                    // Variables set for this run win over the file
+                    if (process.env[key.trim()] === undefined) process.env[key.trim()] = value;
                 }
             }
             if (VERBOSE) {
@@ -115,7 +116,7 @@ async function loadCourseConfig() {
     }
     
     // Dynamic import of the ES module
-    const configModule = await import(`file://${configPath}`);
+    const configModule = await import(pathToFileURL(configPath).href);
     return configModule.courseConfig;
 }
 
@@ -157,21 +158,9 @@ function findComponentNarrationSources() {
     
     for (const slideFile of slideFiles) {
         const filePath = path.join(SLIDES_DIR, slideFile);
-        let content = fs.readFileSync(filePath, 'utf-8');
+        const baseName = slideFile.replace('.js', '');
         
-        // Quick check: does the file have a narration export?
-        if (!content.includes('export const narration')) {
-            continue;
-        }
-        
-        // Remove block comments to avoid matching examples in JSDoc
-        content = content.replace(/\/\*[\s\S]*?\*\//g, '');
-        
-        // Check for narration export
-        const exportMatch = content.match(/export\s+const\s+narration\s*=\s*([\s\S]*?);(?=\s*(?:export|async\s+function|function|const|let|var|class|\/\/|\/\*|$))/);
-        
-        if (exportMatch) {
-            const baseName = slideFile.replace('.js', '');
+        if (parseSlideNarration(filePath, baseName)) {
             sources.push({
                 slideId: baseName,
                 src: `@slides/${slideFile}`,
@@ -275,12 +264,12 @@ Examples:
     // Load environment variables
     loadEnv();
     
-    // Initialize TTS provider — skipped in --rebuild-cache mode since we
-    // never call the provider when only refreshing the cache file.
+    // Initialize TTS provider — skipped in --rebuild-cache and --dry-run modes,
+    // which never call it and so must work without an API key.
     let provider;
     if (REBUILD_CACHE) {
         console.log('🔁 Rebuild-cache mode: hashing existing audio, no TTS calls.\n');
-    } else {
+    } else if (!DRY_RUN) {
         try {
             provider = getActiveProvider();
             provider.validateConfig();
@@ -343,7 +332,7 @@ Examples:
     console.log(`📝 Found ${generatableSources.length} narration source(s)\n`);
     
     // Load cache
-    const cache = FORCE_REGENERATE ? {} : loadCache();
+    const cache = loadCache();
     const newCache = {};
     
     let generated = 0;

@@ -70,7 +70,12 @@ export function init(root, _options = {}) {
         }
     }
 
+    // Hotspots explored on an earlier visit stay marked
+    const viewedIds = engagementManager.getSlideState(currentSlideId)?.tracked?.interactiveImageHotspotsViewed || [];
+
     hotspots.forEach(hotspot => {
+        if (viewedIds.includes(hotspot.dataset.hotspotId)) hotspot.classList.add('viewed');
+
         // Add accessibility attributes
         hotspot.setAttribute('role', 'button');
         hotspot.setAttribute('tabindex', '0');

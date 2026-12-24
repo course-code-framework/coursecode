@@ -17,7 +17,7 @@
  *   coursecode version         - Show version
  */
 
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import fs from 'fs';
@@ -123,8 +123,9 @@ program
 // Dev command
 program
   .command('dev')
-  .description('Start development server with hot reload')
-  .option('-p, --port <port>', 'Port to run on', '5173')
+  .description('Rebuild dist/ whenever a course file changes (use "preview" to view the course)')
+  // Accepted for old scripts. This command only rebuilds dist/, so it has no port.
+  .addOption(new Option('-p, --port <port>').hideHelp())
   .option('-f, --format <format>', 'LMS format: scorm2004, scorm1.2, cmi5, lti, scorm1.2-proxy, scorm2004-proxy, or cmi5-remote')
   .action(async (options) => {
     const { dev } = await import('../lib/dev.js');
@@ -207,7 +208,8 @@ program
   .option('--slides <ids>', 'Comma-separated slide IDs to export')
   .option('--format <type>', 'Output format: md or json (default: md)', 'md')
   .option('--course-path <path>', 'Path to course directory (default: ./course)', './course')
-  .option('--include-anchors', 'Include HTML anchor tags for internal linking (used by preview content viewer)')
+  // Anchors are always included; accepted for old scripts
+  .addOption(new Option('--include-anchors').hideHelp())
   .action(async (options) => {
     const { exportContent } = await import('../lib/export-content.js');
     // Commander uses --no-X pattern: answers defaults to true, --no-answers sets it to false

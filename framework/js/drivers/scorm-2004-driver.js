@@ -18,9 +18,13 @@ import {
     trimSuspendState,
     createSuspendOverflowError
 } from './suspend-data-trimming.js';
+import { formatDescriptionForScorm2004 } from '../validation/scorm-validators.js';
 
 const SCORM2004_SUSPEND_PREFIX = 'CC04:';
 const SCORM2004_SUSPEND_LIMIT = 64000;
+
+/** SCORM 2004 error: Data Model Element Value Not Initialized. */
+const VALUE_NOT_INITIALIZED = 403;
 
 /**
  * Encodes suspend_data with an ASCII-only alphabet. The former UTF-16 lz-string
@@ -346,7 +350,7 @@ export class Scorm2004Driver extends ScormDriverBase {
             this._setValue(`cmi.objectives.${index}.progress_measure`, String(objective.progress_measure));
         }
         if (objective.description) {
-            this._setValue(`cmi.objectives.${index}.description`, objective.description);
+            this._setValue(`cmi.objectives.${index}.description`, formatDescriptionForScorm2004(objective.description));
         }
 
         // Update cache
@@ -375,7 +379,7 @@ export class Scorm2004Driver extends ScormDriverBase {
             this._setValue(`cmi.interactions.${index}.timestamp`, interaction.timestamp);
         }
         if (interaction.description) {
-            this._setValue(`cmi.interactions.${index}.description`, interaction.description);
+            this._setValue(`cmi.interactions.${index}.description`, formatDescriptionForScorm2004(interaction.description));
         }
         if (interaction.weighting !== undefined && interaction.weighting !== null) {
             this._setValue(`cmi.interactions.${index}.weighting`, String(interaction.weighting));
@@ -390,6 +394,9 @@ export class Scorm2004Driver extends ScormDriverBase {
                 const patternValue = (typeof item === 'object' && item !== null && 'pattern' in item)
                     ? item.pattern
                     : item;
+                // Likert and survey items have no correct answer; an empty
+                // pattern is invalid and strict LMSs reject it.
+                if (patternValue === '') return;
                 this._setValue(`cmi.interactions.${index}.correct_responses.${patternIndex}.pattern`, patternValue);
             });
         }
@@ -424,7 +431,8 @@ export class Scorm2004Driver extends ScormDriverBase {
      * @returns {object|null} Parsed suspend data or null
      */
     getSuspendData() {
-        const data = this._getValue('cmi.suspend_data');
+        // Uninitialized suspend_data (403) means nothing was saved, not a failed read
+        const data = this._getValue('cmi.suspend_data', { uninitializedAsEmpty: true });
 
         logger.debug('[Scorm2004Driver] getSuspendData() called');
         logger.debug(`[Scorm2004Driver] Raw suspend_data length: ${data ? data.length : 0}`);
@@ -534,14 +542,17 @@ export class Scorm2004Driver extends ScormDriverBase {
     // Private: CMI Low-Level Access
     // ============================================================================
 
-    _getValue(key) {
+    _getValue(key, { uninitializedAsEmpty = false } = {}) {
         this._ensureInitialized();
 
         if (this._isRecovered) {
-            return this._getValueRecovered(key);
+            return this._getValueRecovered(key, uninitializedAsEmpty);
         }
 
         const value = this._scorm.get(key);
+        if (uninitializedAsEmpty && Number(this._scorm.debug.getCode()) === VALUE_NOT_INITIALIZED) {
+            return '';
+        }
         const error = this._getScormError();
 
         if (error) {
@@ -635,6 +646,12 @@ export class Scorm2004Driver extends ScormDriverBase {
         this._cmiCache.successStatus = getOrDefault('cmi.success_status', 'unknown');
         this._cmiCache.learnerId = getOrDefault('cmi.learner_id', '');
         this._cmiCache.learnerName = getOrDefault('cmi.learner_name', '');
+
+        // cmi.entry keeps its launch value for the whole LMS session, so after
+        // a page reload it still says ab-initio although progress was saved.
+        if (this._isRecovered && this._cmiCache.entry === 'ab-initio' && this._cmiCache.bookmark) {
+            this._cmiCache.entry = 'resume';
+        }
 
         // Skip array hydration for fresh sessions
         if (this._cmiCache.entry === 'ab-initio') {
@@ -774,13 +791,15 @@ export class Scorm2004Driver extends ScormDriverBase {
 
     // --- Recovery Mode Helpers ---
 
-    _getValueRecovered(key) {
+    _getValueRecovered(key, uninitializedAsEmpty = false) {
         try {
             const api = this._scorm.API.getHandle();
             if (!api) throw new Error('SCORM API handle lost during recovery');
 
             const value = api.GetValue(key);
             const errCode = api.GetLastError ? parseInt(api.GetLastError(), 10) : 0;
+
+            if (uninitializedAsEmpty && errCode === VALUE_NOT_INITIALIZED) return '';
 
             if (errCode !== 0) {
                 throw new Error(`SCORM Error ${errCode}`);

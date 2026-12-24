@@ -31,6 +31,7 @@ import * as DocumentGallery from './navigation/document-gallery.js';
 import * as AppState from './app/AppState.js';
 import * as AppUI from './app/AppUI.js';
 import * as AppActions from './app/AppActions.js';
+import { isContactLink, keepsCourseLoaded } from './app/link-guard.js';
 
 // Interaction creators are auto-discovered via interaction-catalog.js
 // No explicit imports needed - use getCreator('type') or window.CourseCode.createTypeQuestion
@@ -63,6 +64,7 @@ import { initDataReporter, reportData } from './utilities/data-reporter.js';
 import { initCourseChannel } from './utilities/course-channel.js';
 import { canvasSlide } from './utilities/canvas-slide.js';
 import { hydratePortableAssetObject } from './utilities/portable-assets.js';
+import { escapeHTML } from './utilities/utilities.js';
 
 // Portable exports inject their asset map before this module runs. Hydrating
 // config here covers branding and programmatic media sources before managers
@@ -209,6 +211,13 @@ window.addEventListener('click', (event) => {
         return;
     }
 
+    // Allow email, phone and download links - they don't unload the course.
+    if (keepsCourseLoaded(anchor)) {
+        // Webmail handlers open a page; keep it out of the course's window.
+        if (isContactLink(anchor)) anchor.target = '_blank';
+        return;
+    }
+
     // Allow lightbox triggers - they handle their own click behavior
     if (anchor.dataset.component === 'lightbox') {
         return;
@@ -285,6 +294,7 @@ function reportInitializationError(error) {
     // Otherwise fall back to inline HTML for early initialization errors
     try {
         if (AppUI.showErrorModal) {
+            AppUI.hideLoadingIndicator();
             AppUI.showErrorModal({
                 title: errorTitle,
                 message: errorMessage,
@@ -312,7 +322,7 @@ function reportInitializationError(error) {
         content.innerHTML = `
           <div class="p-6 callout ${calloutClass}" role="alert" aria-live="assertive">
             <h2>${errorTitle}</h2>
-            <p>${errorMessage}</p>
+            <p>${escapeHTML(errorMessage)}</p>
             <p>${actionMessage}</p>
             ${supportHtml}
           </div>

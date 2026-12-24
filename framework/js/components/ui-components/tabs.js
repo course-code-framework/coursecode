@@ -86,7 +86,11 @@ export function init(root, options = {}) {
     
     // ALWAYS register tabs (engagement manager checks if tracking needed)
     if (currentSlideId) {
-        const tabIds = buttons.map(btn => 
+        // The slide has one tab total, so every tab group registers the tabs of all of them
+        const otherButtons = Array.from(document.querySelectorAll('[data-component="tabs"]'))
+            .filter(group => group !== container)
+            .flatMap(group => Array.from(group.querySelectorAll(group.dataset.buttonSelector || '[role="tab"], .tab-button')));
+        const tabIds = [...buttons, ...otherButtons].map(btn => 
             btn.getAttribute('aria-controls') || btn.dataset.tab
         ).filter(Boolean);
         engagementManager.registerTabs(currentSlideId, tabIds);
@@ -153,7 +157,7 @@ export function init(root, options = {}) {
     const slideId = NavigationState.getCurrentSlideId();
     if (track && slideId && targetPanelId) {
         engagementManager.trackTabView(slideId, targetPanelId);
-        engagementManager.saveActiveTab(slideId, targetPanelId);
+        engagementManager.saveActiveTab(slideId, targetPanelId, groupTabIds);
     }
 
     if (announce) {
@@ -168,6 +172,8 @@ export function init(root, options = {}) {
       });
     }
   }
+
+  const groupTabIds = buttons.map(btn => btn.getAttribute('aria-controls') || btn.dataset.tab).filter(Boolean);
 
   function handleClick(event) {
     const button = event.target.closest('[data-action="select-tab"]');
@@ -207,7 +213,7 @@ export function init(root, options = {}) {
   container.addEventListener('keydown', handleKeydown);
 
   // Restore saved tab selection, falling back to the authored default
-  const savedTabId = currentSlideId ? engagementManager.getActiveTab(currentSlideId) : null;
+  const savedTabId = currentSlideId ? engagementManager.getActiveTab(currentSlideId, groupTabIds) : null;
   const savedButton = savedTabId
       ? buttons.find(btn => (btn.getAttribute('aria-controls') || btn.dataset.tab) === savedTabId)
       : null;

@@ -72,9 +72,10 @@ export const metadata = {
 import { eventBus } from '../../core/event-bus.js';
 import { iconManager } from '../../utilities/icons.js';
 import { logger } from '../../utilities/logger.js';
-import { escapeHTML } from '../../utilities/utilities.js';
+import { escapeHTML, toAttributeText, trapFocus } from '../../utilities/utilities.js';
 import { fetchAndRenderMarkdown } from '../../utilities/markdown-renderer.js';
 import engagementManager from '../../engagement/engagement-manager.js';
+import * as NavigationState from '../../navigation/NavigationState.js';
 import { resolvePortableAssetUrl } from '../../utilities/portable-assets.js';
 
 // Lightbox state
@@ -82,6 +83,9 @@ let lightboxElement = null;
 let currentIndex = 0;
 let currentGallery = [];
 let isOpen = false;
+let openRequest = 0; // Identifies the latest open/close, so a slow markdown load can't overwrite newer content
+let previousFocus = null;
+let releaseFocusTrap = null;
 let currentMediaType = 'image'; // 'image' | 'video' | 'markdown' | 'pdf'
 
 /**
@@ -94,6 +98,7 @@ function _resolvePath(src) {
     if (!src) return src;
     const portableSrc = resolvePortableAssetUrl(src);
     if (portableSrc !== src) return portableSrc;
+    if (/^(?:data|blob):/i.test(src)) return src;
     // Already absolute URL or protocol-relative
     if (src.startsWith('http://') || src.startsWith('https://') || src.startsWith('//')) {
         return src;
@@ -265,7 +270,9 @@ function renderCustomThumbnail(trigger, thumbnailSrc) {
     trigger.classList.add('lightbox-custom-thumbnail');
     trigger.style.cursor = 'zoom-in';
     const resolvedSrc = _resolvePath(thumbnailSrc);
-    trigger.innerHTML = `<img src="${resolvedSrc}" alt="" class="lightbox-custom-thumbnail-img">`;
+    // The thumbnail replaces the trigger's content, so it has to name the trigger
+    const alt = toAttributeText(trigger.dataset.lightboxCaption || trigger.querySelector('img')?.alt || trigger.textContent);
+    trigger.innerHTML = `<img src="${resolvedSrc}" alt="${alt}" class="lightbox-custom-thumbnail-img">`;
 }
 
 /**
@@ -307,7 +314,7 @@ function renderPdfThumbnail(trigger, src) {
     trigger.classList.add('lightbox-pdf-thumbnail');
 
     // Extract filename from path
-    const filename = src.split('/').pop().split('?')[0] || 'Document.pdf';
+    const filename = src.startsWith('data:') ? 'Document.pdf' : src.split('/').pop().split('?')[0] || 'Document.pdf';
 
     trigger.innerHTML = `
         <div class="lightbox-pdf-thumbnail-content">
@@ -348,6 +355,9 @@ function createLightboxElement() {
 
     lightboxElement = document.createElement('div');
     lightboxElement.className = 'lightbox';
+    lightboxElement.setAttribute('role', 'dialog');
+    lightboxElement.setAttribute('aria-modal', 'true');
+    lightboxElement.setAttribute('aria-label', 'Media viewer');
     lightboxElement.innerHTML = `
         <div class="lightbox-backdrop"></div>
         <div class="lightbox-content">
@@ -437,7 +447,6 @@ function openFromTrigger(trigger) {
         trigger.querySelector('img')?.alt ||
         trigger.getAttribute('aria-label') || '';
     const galleryId = trigger.dataset.lightboxGallery;
-    const lightboxId = trigger.id || trigger.dataset.lightboxId;
 
     // Build gallery array if part of a group
     if (galleryId) {
@@ -447,7 +456,8 @@ function openFromTrigger(trigger) {
             return {
                 src: itemSrc,
                 caption: t.dataset.lightboxCaption || t.querySelector('img')?.alt || '',
-                mediaType: getMediaType(itemSrc)
+                mediaType: getMediaType(itemSrc),
+                id: getLightboxId(t)
             };
         });
         currentIndex = Array.from(galleryTriggers).indexOf(trigger);
@@ -456,15 +466,23 @@ function openFromTrigger(trigger) {
         currentIndex = 0;
     }
 
-    // Track lightbox view for engagement
-    const slideId = trigger.closest?.('[data-slide-id]')?.dataset?.slideId ||
-        document.querySelector('.slide.active')?.dataset?.slideId ||
-        null;
+    trackView(getLightboxId(trigger));
+    showMedia(src, caption);
+}
+
+function getLightboxId(trigger) {
+    return trigger.id || trigger.dataset.lightboxId;
+}
+
+/**
+ * Track a lightbox view for engagement.
+ * @param {string} [lightboxId]
+ */
+function trackView(lightboxId) {
+    const slideId = NavigationState.getCurrentSlideId();
     if (slideId && lightboxId) {
         engagementManager.trackLightboxView(slideId, lightboxId);
     }
-
-    open(src, caption);
 }
 
 /**
@@ -485,9 +503,16 @@ function getMediaType(src) {
  * @param {string} [caption=''] - Optional caption
  */
 export async function open(src, caption = '') {
+    // Not part of whichever gallery was opened last
+    currentGallery = [];
+    return showMedia(src, caption);
+}
+
+async function showMedia(src, caption) {
     if (!lightboxElement) {
         createLightboxElement();
     }
+    const request = ++openRequest;
 
     const img = lightboxElement.querySelector('.lightbox-image');
     const videoContainer = lightboxElement.querySelector('.lightbox-video');
@@ -510,7 +535,25 @@ export async function open(src, caption = '') {
     pdfContainer.src = '';
     pdfContainer.style.display = 'none';
     img.style.display = 'none';
-    img.src = '';
+    clearImage(img);
+
+    // Caption
+    captionEl.textContent = caption;
+    captionEl.style.display = caption ? 'block' : 'none';
+
+    // Gallery navigation visibility
+    const isGallery = currentGallery.length > 1;
+    prevBtn.style.display = isGallery ? 'flex' : 'none';
+    nextBtn.style.display = isGallery ? 'flex' : 'none';
+
+    // Show the lightbox before loading, so a slow file shows the loading state.
+    // Moving within a gallery leaves focus on the button the learner is using.
+    if (!isOpen) {
+        previousFocus = document.activeElement;
+        lightboxElement.classList.add('active');
+        isOpen = true;
+        releaseFocusTrap = trapFocus(lightboxElement);
+    }
 
     if (currentMediaType === 'pdf') {
         // Render PDF in iframe
@@ -524,6 +567,7 @@ export async function open(src, caption = '') {
         markdownContainer.style.display = 'block';
         try {
             const html = await fetchAndRenderMarkdown(src);
+            if (request !== openRequest) return;
             markdownContainer.innerHTML = html;
             // Reset scroll position after DOM renders
             requestAnimationFrame(() => {
@@ -532,6 +576,7 @@ export async function open(src, caption = '') {
             loading.style.display = 'none';
             logger.debug('Lightbox opened with markdown', { src });
         } catch (error) {
+            if (request !== openRequest) return;
             loading.style.display = 'none';
             markdownContainer.innerHTML = `<div class="lightbox-danger">Failed to load markdown: ${escapeHTML(error.message)}</div>`;
             logger.error('Failed to load lightbox markdown', { src, error: error.message });
@@ -561,23 +606,17 @@ export async function open(src, caption = '') {
         img.alt = caption || 'Enlarged image';
     }
 
-    // Caption
-    captionEl.textContent = caption;
-    captionEl.style.display = caption ? 'block' : 'none';
-
-    // Gallery navigation visibility
-    const isGallery = currentGallery.length > 1;
-    prevBtn.style.display = isGallery ? 'flex' : 'none';
-    nextBtn.style.display = isGallery ? 'flex' : 'none';
-
-    // Show lightbox
-    lightboxElement.classList.add('active');
-    isOpen = true;
-
-    // Trap focus
-    lightboxElement.querySelector('.lightbox-close').focus();
-
     eventBus.emit('lightbox:opened', { src, caption, type: currentMediaType });
+}
+
+/**
+ * Unload the image. An empty src fires an error event, so the handlers go first.
+ * @param {HTMLImageElement} img
+ */
+function clearImage(img) {
+    img.onload = null;
+    img.onerror = null;
+    img.removeAttribute('src');
 }
 
 /**
@@ -631,13 +670,19 @@ export function close() {
 
     lightboxElement.classList.remove('active');
     isOpen = false;
+    openRequest++;
+
+    releaseFocusTrap?.();
+    releaseFocusTrap = null;
+    previousFocus?.focus?.();
+    previousFocus = null;
 
     // Clear media to stop loading/playback
     const img = lightboxElement.querySelector('.lightbox-image');
     const videoContainer = lightboxElement.querySelector('.lightbox-video');
     const markdownContainer = lightboxElement.querySelector('.lightbox-markdown');
     const pdfContainer = lightboxElement.querySelector('.lightbox-pdf');
-    img.src = '';
+    clearImage(img);
     videoContainer.innerHTML = ''; // Stops video/iframe playback
     markdownContainer.innerHTML = '';
     pdfContainer.src = ''; // Clear PDF iframe
@@ -654,7 +699,8 @@ function navigate(direction) {
 
     currentIndex = (currentIndex + direction + currentGallery.length) % currentGallery.length;
     const item = currentGallery[currentIndex];
-    open(item.src, item.caption);
+    trackView(item.id);
+    showMedia(item.src, item.caption);
 }
 
 /**

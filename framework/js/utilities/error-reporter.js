@@ -182,8 +182,6 @@ async function flushBatch(config, courseConfig) {
     if (_licenseId) request.licenseId = _licenseId;
     if (_courseId) request.courseId = _courseId;
 
-    // Guard re-entrancy: our own logger calls must not trigger new reports
-    _isReporting = true;
     try {
         const headers = { 'Content-Type': 'application/json' };
         if (config.apiKey) headers['Authorization'] = `Bearer ${config.apiKey}`;
@@ -198,13 +196,18 @@ async function flushBatch(config, courseConfig) {
             sendTimestamps.push(Date.now());
             logger.debug(`[ErrorReporter] Batch of ${batch.length} error(s) reported successfully`);
         } else {
-            logger.warn('[ErrorReporter] Failed to report error:', response.status);
+            // Guard only our own log call: errors raised by the course while
+            // the request was in flight must still be reported.
+            _isReporting = true;
+            try {
+                logger.warn('[ErrorReporter] Failed to report error:', response.status);
+            } finally {
+                _isReporting = false;
+            }
         }
     } catch (e) {
         // Silent fail — don't break the course or cause infinite loops
         logger.debug('[ErrorReporter] Network error reporting:', e.message);
-    } finally {
-        _isReporting = false;
     }
 }
 

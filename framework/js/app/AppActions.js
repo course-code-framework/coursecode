@@ -11,6 +11,7 @@ import { announceToScreenReader } from '../components/ui-components/index.js';
 import * as AppState from './AppState.js';
 
 import { shouldBypassGating } from '../navigation/navigation-helpers.js';
+import { isSlideInSequence } from '../navigation/navigation-validators.js';
 import { logger } from '../utilities/logger.js';
 
 // Re-export UI functions for use by other modules
@@ -33,6 +34,9 @@ export function initAppActions() {
     eventBus.on('navigation:beforeChange', ({ fromSlideId }) => endSessionTimer(fromSlideId));
     eventBus.on('navigation:changed', ({ toSlideId }) => startSessionTimer(toSlideId));
     eventBus.on('navigation:completeCheck', checkCompletion);
+    // An assessment on the last slide completes the course on submission, with
+    // no later navigation to trigger the check
+    eventBus.on('assessment:submitted', checkCompletion);
 
     // Close the running slide timer when the page goes away so this session's
     // time is credited. Capture phase so it runs before the LMS connection's
@@ -158,8 +162,12 @@ export async function checkCompletion() {
     // independent: a learner can complete a first attempt with a failed
     // success status, then pass a permitted retake later in the same or a
     // resumed session.
-    const assessmentSlides = await CourseHelpers.getSlidesByType('assessment');
     const assessmentConfigs = await CourseHelpers.getAssessmentConfigs();
+    // A conditional assessment (navigation.sequence) that isn't part of this
+    // learner's path can't be taken, so it can't be required either.
+    const assessmentSlides = (await CourseHelpers.getSlidesByType('assessment')).filter(s =>
+        !s.navigation?.sequence || isSlideInSequence(s, stateManager, assessmentConfigs)
+    );
 
     // Completion is based on submission requirements.
     const assessmentsRequiringSubmission = assessmentSlides.filter(s =>
@@ -201,14 +209,21 @@ export async function checkCompletion() {
 
     // Flush critical completion status to LMS immediately
     // Course completion is a critical action - don't rely on debounce
-    await stateManager.flush();
+    try {
+        await stateManager.flush();
+    } catch (error) {
+        // The status is stored and the commit is retried automatically. A failed
+        // save must not leave the Exit button without a response.
+        logger.error(`Failed to save completion status: ${error.message}`, { domain: 'app', operation: 'checkCompletion', stack: error.stack });
+    }
 
     logger.debug(`[AppActions] checkCompletion: completionStatus=${completionStatus}, successStatus=${successStatus}`);
 
     eventBus.emit('course:statusChanged', {
         completionStatus,
         successStatus,
-        isOnLastSlide: true
+        // The learner may have navigated away while the save was in progress
+        isOnLastSlide: NavigationActions.isOnLastSlide()
     });
 
     // Return true only if the course is actually complete
@@ -247,20 +262,34 @@ function _finalizeCurrentSlideProgress() {
  * Exits the course, saving the current state (suspend data).
  */
 export async function exit() {
+    if (AppState.isExitInProgress()) return; // e.g. a double click
+
     setExitFlag();
-    AppState.setExitInProgress(true);
 
     // Mark the current slide as visited before exiting
     // This ensures that if the user exits from the last slide, it counts toward progress
     _finalizeCurrentSlideProgress();
+    AppState.setExitInProgress(true);
 
-    const exitResult = await stateManager.exitCourseWithSuspend();
-
-    if (exitResult) {
-        eventBus.emit('ui:lockCourseForExit');
-    } else {
-        showNotification('We were unable to finalize the session automatically. Please close this window manually.', 'warning', 6000);
+    try {
+        if (await stateManager.exitCourseWithSuspend()) {
+            eventBus.emit('ui:lockCourseForExit', { completed: false });
+        } else {
+            _handleExitFailure();
+        }
+    } catch (error) {
+        logger.error(`Failed to exit course: ${error.message}`, { domain: 'app', operation: 'exit', stack: error.stack });
+        _handleExitFailure();
     }
+}
+
+/**
+ * Tells the learner the exit didn't finish and lets them try it again.
+ * @private
+ */
+function _handleExitFailure() {
+    AppState.setExitInProgress(false);
+    showNotification('We were unable to finalize the session automatically. Please close this window manually.', 'warning', 6000);
 }
 
 /**
@@ -268,8 +297,9 @@ export async function exit() {
  * This is called when the user explicitly clicks "Complete & Exit" in the completion modal.
  */
 async function _completeAndExit() {
+    if (AppState.isExitInProgress()) return; // e.g. a double click
+
     setExitFlag();
-    AppState.setExitInProgress(true);
 
     // Mark the current slide as visited before exiting
     // This ensures the final slide counts toward progress
@@ -300,9 +330,16 @@ async function _completeAndExit() {
         commentManager.addComment(comment, 'course-completion');
     }
 
+    AppState.setExitInProgress(true);
+
     // DEFENSIVE: Force an immediate commit after setting all completion data
     // This ensures completion + feedback is persisted even if subsequent operations fail
-    await stateManager.flush();
+    try {
+        await stateManager.flush();
+    } catch (error) {
+        // Exiting commits again and reports its own failure
+        logger.error(`Failed to save before exit: ${error.message}`, { domain: 'app', operation: 'completeAndExit', stack: error.stack });
+    }
 
     // Show saving indicator and give LMS time to persist before terminating
     _exitWithSavingDelay();
@@ -324,13 +361,13 @@ function _exitWithSavingDelay() {
             const exitResult = await stateManager.exitCourseComplete();
 
             if (exitResult) {
-                eventBus.emit('ui:lockCourseForExit');
+                eventBus.emit('ui:lockCourseForExit', { completed: true });
             } else {
-                showNotification('We were unable to finalize the session automatically. Please close this window manually.', 'warning', 6000);
+                _handleExitFailure();
             }
         } catch (error) {
             logger.error(`Failed to complete exit: ${error.message}`, { domain: 'app', operation: 'completeAndExit', stack: error.stack });
-            showNotification('We were unable to finalize the session automatically. Please close this window manually.', 'warning', 6000);
+            _handleExitFailure();
         }
     }, 500);
 }
@@ -445,7 +482,8 @@ export async function restartCourse() {
         await stateManager.clearAllData();
 
         // Reload the page to reinitialize from scratch
-        // The beforeunload guard will not trigger since we're explicitly restarting
+        // The beforeunload guard must not trigger since we're explicitly restarting
+        setExitFlag();
         window.location.reload();
     } catch (error) {
         logger.error(`Failed to restart course: ${error.message}`, { domain: 'app', operation: 'restartCourse', stack: error.stack });

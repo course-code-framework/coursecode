@@ -280,6 +280,7 @@ export class Scorm12Driver extends ScormDriverBase {
 
         this._isConnected = true;
         this._populateCache();
+        this._markAttemptIncomplete();
 
         logger.debug('[Scorm12Driver] LMSInitialize() completed successfully via pipwerks');
         return true;
@@ -443,6 +444,7 @@ export class Scorm12Driver extends ScormDriverBase {
                 const patternValue = (typeof item === 'object' && item !== null && 'pattern' in item)
                     ? item.pattern
                     : item;
+                if (patternValue === '') return;
                 this._rawSet(`cmi.interactions.${index}.correct_responses.${patternIndex}.pattern`, patternValue);
             });
         }
@@ -590,6 +592,25 @@ export class Scorm12Driver extends ScormDriverBase {
             } catch (_e) {
                 // Preserve the LMS-reported count even if one optional row is unreadable.
             }
+        }
+    }
+
+    /**
+     * SCORM 1.2 LMSs change a lesson_status still at "not attempted" to
+     * "completed" on LMSFinish, which would complete the course for a learner
+     * who only opened it.
+     */
+    _markAttemptIncomplete() {
+        if (this._statusCache.completion !== 'not attempted') return;
+        try {
+            this._rawSet('cmi.core.lesson_status', 'incomplete');
+            this._statusCache.completion = 'incomplete';
+        } catch (error) {
+            logger.warn('[Scorm12Driver] Could not set the initial lesson_status to incomplete', {
+                domain: 'scorm',
+                operation: 'markAttemptIncomplete',
+                error: error.message
+            });
         }
     }
 

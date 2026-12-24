@@ -143,7 +143,7 @@ function scheduleReconnect() {
 }
 
 /**
- * Emergency send via sendBeacon (for page unload)
+ * Emergency send that survives page unload
  */
 function emergencySend(data) {
     if (!_config?.endpoint || !_config?.channelId) return;
@@ -151,25 +151,15 @@ function emergencySend(data) {
     const url = getChannelUrl();
     const body = JSON.stringify(data);
 
-    // When apiKey is configured, use fetch+keepalive to include auth header
-    // (sendBeacon doesn't support custom headers)
-    if (_config.apiKey) {
-        try {
-            fetch(url, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${_config.apiKey}`
-                },
-                body,
-                keepalive: true
-            });
-        } catch {
-            // Silent fail on unload
-        }
-    } else {
-        const blob = new Blob([body], { type: 'application/json' });
-        navigator.sendBeacon(url, blob);
+    // fetch+keepalive rather than sendBeacon: beacons can't carry the API key,
+    // and always send credentials, which browsers block for JSON sent to a
+    // cross-origin relay that allows any origin ("*")
+    const headers = { 'Content-Type': 'application/json' };
+    if (_config.apiKey) headers['Authorization'] = `Bearer ${_config.apiKey}`;
+    try {
+        fetch(url, { method: 'POST', headers, body, keepalive: true }).catch(() => {});
+    } catch {
+        // Silent fail on unload
     }
 }
 

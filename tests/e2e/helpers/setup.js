@@ -11,6 +11,9 @@ import fs from 'fs';
 export const CHROME_PATH = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const PORT = parseInt(process.env.E2E_PORT || '4199');
 export const URL = `http://localhost:${PORT}`;
+// ?headless keeps the project dashboard from covering the course: the template has
+// no outline, so the preview would otherwise open on it and wait for "View Course".
+export const COURSE_URL = `${URL}/?headless`;
 
 /**
  * Launch headless Chrome.
@@ -35,9 +38,7 @@ export async function loadCourse(browser) {
     if (!browser) throw new Error('Browser not available');
 
     const page = await browser.newPage();
-    // ?headless keeps the project dashboard from covering the course: the template
-    // has no outline, so the preview would otherwise open on it and hide the frame.
-    await page.goto(`${URL}/?headless`, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.goto(COURSE_URL, { waitUntil: 'domcontentloaded', timeout: 15000 });
 
     const { waitForReady } = await import('./automation.js');
     const frame = await waitForReady(page);

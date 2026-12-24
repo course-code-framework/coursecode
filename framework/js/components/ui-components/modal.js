@@ -153,7 +153,7 @@ export function init(trigger) {
         // If body/footer starts with #, try to find element and use its HTML
         // Handle both regular elements and <template> elements
         if (body.startsWith('#')) {
-            const el = document.querySelector(body);
+            const el = document.getElementById(body.slice(1));
             if (el) {
                 if (el.tagName === 'TEMPLATE') {
                     // For <template> elements, clone content and extract HTML
@@ -166,7 +166,7 @@ export function init(trigger) {
             }
         }
         if (footer.startsWith('#')) {
-            const el = document.querySelector(footer);
+            const el = document.getElementById(footer.slice(1));
             if (el) {
                 if (el.tagName === 'TEMPLATE') {
                     const tempDiv = document.createElement('div');
@@ -187,8 +187,8 @@ export function init(trigger) {
             completionThreshold: normalizeCompletionThreshold(trigger.dataset.audioThreshold)
         } : null;
 
-        // Get modal ID for tracking (from trigger id or generate one)
-        const modalId = trigger.dataset.modalId || trigger.id || `modal-${Date.now()}`;
+        // Get modal ID for tracking (show() generates one if there is none)
+        const modalId = trigger.dataset.modalId || trigger.id;
 
         show({
             title,
@@ -196,6 +196,7 @@ export function init(trigger) {
             footer,
             audio: audioConfig,
             modalId,
+            countView: Boolean(trigger.dataset.modalId),
             config: {
                 closeOnBackdrop: trigger.dataset.closeOnBackdrop !== 'false',
                 closeOnEscape: trigger.dataset.closeOnEscape !== 'false'
@@ -219,6 +220,7 @@ export function init(trigger) {
  * @param {string} options.body - The HTML string for the modal body.
  * @param {string} [options.footer] - The HTML string for the modal footer.
  * @param {string} [options.modalId] - Unique identifier for this modal (for engagement tracking).
+ * @param {boolean} [options.countView=true] - Whether opening it counts towards viewAllModals (needs a modalId).
  * @param {object} [options.config] - Behavior configuration.
  * @param {boolean} [options.config.closeOnBackdrop=true] - If true, clicking the backdrop closes the modal.
  * @param {boolean} [options.config.closeOnEscape=true] - If true, pressing Escape closes the modal.
@@ -231,10 +233,14 @@ export function init(trigger) {
  * @param {Function} [options.onOpen] - Callback executed when the modal opens.
  * @param {Function} [options.onClose] - Callback executed when the modal closes.
  */
-export async function show({ title, body, footer = '', modalId = null, config = {}, audio = null, onOpen, onClose }) {
+export async function show({ title, body, footer = '', modalId = null, countView = true, config = {}, audio = null, onOpen, onClose }) {
     if (!isInitialized) {
         throw new Error('Modal system not initialized. Call setup() first.');
     }
+
+    // Opening from inside another modal: close that one properly first so its
+    // focus trap, narration and onClose don't outlive it
+    if (isVisible()) hide();
 
     // Generate modal ID if not provided
     currentModalId = modalId || `modal-${Date.now()}`;
@@ -246,6 +252,7 @@ export async function show({ title, body, footer = '', modalId = null, config = 
         hideCloseButton: config.hideCloseButton === true,
         audio,
         modalId: currentModalId,
+        hasOwnId: Boolean(modalId),
         onOpen,
         onClose,
     };
@@ -274,47 +281,11 @@ export async function show({ title, body, footer = '', modalId = null, config = 
     // Save the current slide ID (for engagement tracking)
     currentSlideId = NavigationState.getCurrentSlideId();
 
-    // Track modal view for engagement (if this modal is registered for tracking)
-    if (currentSlideId && currentModalId) {
-        engagementManager.trackModalView(currentSlideId, currentModalId);
-    }
-
-    // Handle audio: load modal audio
-    // Note: Due to singleton audio element, slide audio and modal audio are mutually exclusive
-    // (enforced by runtime-linter - a slide cannot have both)
-    if (audioManager.isReady() && audio && audio.src) {
-        const audioContextId = `modal-${currentModalId}`;
-        let modalAudioLoaded = false;
-        try {
-            await audioManager.load({
-                src: audio.src,
-                autoplay: audio.autoplay === true,
-                required: audio.required || false,
-                completionThreshold: normalizeCompletionThreshold(audio.completionThreshold)
-            }, audioContextId, 'modal');
-            modalAudioLoaded = true;
-
-            logger.debug(`[Modal] Loaded modal audio: ${audioContextId}`);
-
-            // Initialize event listeners AFTER audio is loaded
-            if (modalFooter) {
-                AudioPlayer.initAudioControlsInContainer(modalFooter);
-            }
-        } catch (err) {
-            if (err.name !== 'AbortError') {
-                logger.warn('[Modal] Failed to load modal audio:', err.message);
-            }
-        }
-
-        // If audio is required, listen for completion
-        if (audio.required && modalAudioLoaded) {
-            audioCompletedHandler = ({ contextId }) => {
-                if (contextId === audioContextId && currentSlideId) {
-                    engagementManager.trackModalAudioComplete(currentSlideId, currentModalId);
-                }
-            };
-            eventBus.on('audio:completed', audioCompletedHandler);
-        }
+    // Track modal view for engagement. Only triggers with data-modal-id are in the
+    // slide's total, so counting others (issue report, hotspot details) would
+    // satisfy viewAllModals early.
+    if (currentSlideId && modalId && countView) {
+        engagementManager.trackModalView(currentSlideId, modalId);
     }
 
     // Show modal and backdrop
@@ -324,6 +295,8 @@ export async function show({ title, body, footer = '', modalId = null, config = 
 
     // Focus first focusable element
     setTimeout(() => {
+        // onOpen may already have focused something more useful
+        if (!isVisible() || modalElement.contains(document.activeElement)) return;
         const focusable = modalElement.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
         if (focusable.length > 0) {
             focusable[0].focus();
@@ -338,6 +311,55 @@ export async function show({ title, body, footer = '', modalId = null, config = 
     }
 
     announceToScreenReader(`Modal opened: ${title}`);
+
+    // Handle audio: load modal audio
+    // Note: Due to singleton audio element, slide audio and modal audio are mutually exclusive
+    // (enforced by runtime-linter - a slide cannot have both)
+    if (audioManager.isReady() && audio && audio.src) {
+        await loadModalAudio(audio);
+    }
+}
+
+/**
+ * Loads narration into the open modal. The modal is already on screen, so slow
+ * or failed audio never keeps the content from the learner.
+ * @param {object} audio - The modal's audio configuration
+ */
+async function loadModalAudio(audio) {
+    // Without an ID the modal is identified by its audio file. The generated ID
+    // changes on every open, which would save another position each time.
+    const modalId = activeConfig.hasOwnId ? currentModalId : audio.src;
+    const audioContextId = `modal-${modalId}`;
+    const slideId = currentSlideId;
+    const trackCompletion = () => {
+        if (slideId) engagementManager.trackModalAudioComplete(slideId, modalId);
+    };
+
+    // Already listened to, so 'audio:completed' won't fire again
+    if (audioManager.isAudioCompleted(audioContextId)) trackCompletion();
+
+    audioCompletedHandler = ({ contextId }) => {
+        if (contextId === audioContextId) trackCompletion();
+    };
+    eventBus.on('audio:completed', audioCompletedHandler);
+
+    const loading = audioManager.load({
+        src: audio.src,
+        autoplay: audio.autoplay === true,
+        required: audio.required || false,
+        completionThreshold: normalizeCompletionThreshold(audio.completionThreshold)
+    }, audioContextId, 'modal');
+
+    AudioPlayer.initAudioControlsInContainer(modalFooter);
+
+    try {
+        await loading;
+        logger.debug(`[Modal] Loaded modal audio: ${audioContextId}`);
+    } catch (err) {
+        if (err.name !== 'AbortError') {
+            logger.warn('[Modal] Failed to load modal audio:', err.message);
+        }
+    }
 }
 
 /**
@@ -386,6 +408,8 @@ export function hide() {
     // Fire onClose callback
     if (activeConfig.onClose) {
         activeConfig.onClose(modalElement);
+        // onClose opened another modal: leave its content alone
+        if (isVisible()) return;
     }
 
     // Clear content and config for next use

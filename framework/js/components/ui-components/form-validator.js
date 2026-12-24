@@ -59,7 +59,7 @@ export function init(form) {
                 if (closeBtn) closeBtn.click();
             }
         } else {
-            showNotification(errorMessage, 'error');
+            showNotification(errorMessage, 'error', 5000);
             
             // Dispatch error event
             form.dispatchEvent(new CustomEvent('form:error', { bubbles: true }));

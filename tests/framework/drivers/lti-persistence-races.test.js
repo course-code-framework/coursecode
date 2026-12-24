@@ -124,3 +124,30 @@ describe('LTI emergency save', () => {
         expect(navigator.sendBeacon).toHaveBeenCalled();
     });
 });
+
+describe('LTI unload while a grade is being sent', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('re-sends the grade and keeps it pending for the next launch', async () => {
+        const driver = createDriver();
+        const beacons = [];
+        vi.stubGlobal('navigator', { sendBeacon: (_url, blob) => { beacons.push(blob); return true; } });
+        const fetchMock = vi.fn(url => (url === '/api/lti/score'
+            ? new Promise(() => {}) // cancelled by the unload
+            : Promise.resolve({ ok: true, status: 200 })));
+        vi.stubGlobal('fetch', fetchMock);
+
+        driver.reportScore({ scaled: 0.9 });
+        driver.reportCompletion('completed');
+        void driver.commit();
+        await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/lti/score')).toBe(true));
+        fetchMock.mockClear();
+        driver.setBookmark('slide-9');
+        driver.emergencySave();
+
+        expect(fetchMock).toHaveBeenCalledWith('/api/lti/score', expect.objectContaining({ keepalive: true }));
+        expect(JSON.parse(await beacons[0].text()).data.gradePending).toBe(true);
+    });
+});

@@ -121,6 +121,19 @@ export function shouldBypassEngagement() {
 }
 
 /**
+ * Total time spent on a slide in milliseconds, including the visit in progress.
+ * @param {string} slideId - The slide to measure
+ * @param {object} stateManager - StateManager instance for reading course state
+ * @returns {number} Milliseconds spent on the slide
+ */
+export function getTimeOnSlideMs(slideId, stateManager) {
+    const sessionData = stateManager.getDomainState('sessionData');
+    const recorded = sessionData?.slideDurations?.[slideId] || 0;
+    const activeStartTime = sessionData?.slideStartTimes?.[slideId];
+    return activeStartTime ? recorded + (Date.now() - activeStartTime) : recorded;
+}
+
+/**
  * Evaluates a single gating condition against current course state.
  * This is a pure function that takes all dependencies as parameters.
  * 
@@ -140,18 +153,14 @@ export function evaluateGatingCondition(condition, stateManager, assessmentConfi
             const objective = stateManager.getDomainState('objectives')?.[condition.objectiveId];
             if (!objective) return false;
 
-            // Check completion_status if specified
-            if (condition.completion_status !== undefined) {
-                return objective.completion_status === condition.completion_status;
-            }
-
-            // Check success_status if specified
-            if (condition.success_status !== undefined) {
-                return objective.success_status === condition.success_status;
-            }
+            const { completion_status, success_status } = condition;
 
             // No valid field specified
-            return false;
+            if (completion_status === undefined && success_status === undefined) return false;
+
+            // Every status that is specified must match
+            return (completion_status === undefined || objective.completion_status === completion_status) &&
+                (success_status === undefined || objective.success_status === success_status);
         }
 
         case 'assessmentStatus': {
@@ -212,6 +221,7 @@ export function evaluateGatingCondition(condition, stateManager, assessmentConfi
             return true;
         }
 
+        case 'flag': // documented name, same as the engagement requirement type
         case 'stateFlag': {
             const flags = stateManager.getDomainState('flags');
             const value = flags?.[condition.key];
@@ -229,11 +239,7 @@ export function evaluateGatingCondition(condition, stateManager, assessmentConfi
             if (typeof minSeconds !== 'number' || !Number.isFinite(minSeconds) || minSeconds <= 0) {
                 return false;
             }
-            const sessionData = stateManager.getDomainState('sessionData');
-            const slideDurations = sessionData?.slideDurations || {};
-            const slideDurationMs = slideDurations[condition.slideId] || 0;
-            const totalSeconds = slideDurationMs / 1000;
-            return totalSeconds >= minSeconds;
+            return getTimeOnSlideMs(condition.slideId, stateManager) / 1000 >= minSeconds;
         }
 
         case 'custom': {
@@ -245,6 +251,6 @@ export function evaluateGatingCondition(condition, stateManager, assessmentConfi
         }
 
         default:
-            throw new Error(`Unknown gating condition type: ${condition.type}. Valid types: objectiveStatus, assessmentStatus, assessmentAttempts, assessmentConfig, stateFlag, timeOnSlide, custom.`);
+            throw new Error(`Unknown gating condition type: ${condition.type}. Valid types: objectiveStatus, assessmentStatus, assessmentAttempts, assessmentConfig, flag (or stateFlag), timeOnSlide, custom.`);
     }
 }

@@ -127,7 +127,14 @@
    THUMBNAIL CARDS (sidebar-sized variants)
    ============================================================================ */
 
+.sidebar-gallery-entry {
+    position: relative;
+    min-width: 0;
+}
+
 .sidebar-gallery-item {
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -348,8 +355,8 @@
 
 .sidebar-gallery-download {
     position: absolute;
-    top: var(--space-2);
-    right: var(--space-2);
+    top: calc(var(--space-1) + var(--space-2));
+    right: calc(var(--space-1) + var(--space-2));
     display: flex;
     align-items: center;
     justify-content: center;
@@ -364,8 +371,16 @@
     text-decoration: none;
 }
 
-.sidebar-gallery-item:hover .sidebar-gallery-download {
+.sidebar-gallery-entry:hover .sidebar-gallery-download,
+.sidebar-gallery-download:focus-visible {
     opacity: 1;
+}
+
+/* No hover on touch screens, so the link would never appear */
+@media (hover: none) {
+    .sidebar-gallery-download {
+        opacity: 1;
+    }
 }
 
 .sidebar-gallery-download:hover {

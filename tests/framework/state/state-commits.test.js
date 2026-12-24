@@ -193,3 +193,47 @@ describe('CommitScheduler', () => {
         });
     });
 });
+
+describe('CommitScheduler: a background commit fails during a critical action', () => {
+    let scheduler;
+    let lms;
+    let failFirst;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.clearAllMocks();
+        lms = {
+            setSuspendData: vi.fn(),
+            commit: vi.fn()
+                .mockImplementationOnce(() => new Promise((_, reject) => { failFirst = () => reject(new Error('network')); }))
+                .mockResolvedValue(true)
+        };
+        scheduler = new CommitScheduler(lms, { state: { flags: {} } }, { record: vi.fn(), getRecent: () => [] });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it.each([
+        ['flush with nothing new', () => scheduler.flush()],
+        ['flush with newer writes', () => { scheduler.scheduleCommit(true); return scheduler.flush(); }],
+        ['the final commit before terminate', () => scheduler.commitToLMS()]
+    ])('%s saves again instead of failing', async (_label, action) => {
+        scheduler.scheduleCommit(true);
+        await vi.advanceTimersByTimeAsync(500);
+        const critical = action();
+        failFirst();
+        await critical;
+        expect(lms.commit).toHaveBeenCalledTimes(2);
+        expect(lms.setSuspendData).toHaveBeenCalledTimes(2);
+    });
+
+    it('a failed critical commit is written in full by the next flush', async () => {
+        lms.commit = vi.fn().mockRejectedValueOnce(new Error('network')).mockResolvedValue(true);
+        await expect(scheduler.commitToLMS()).rejects.toThrow('network');
+        await scheduler.flush();
+        expect(lms.commit).toHaveBeenCalledTimes(2);
+        expect(lms.setSuspendData).toHaveBeenCalledTimes(2);
+    });
+});

@@ -390,6 +390,15 @@ describe('saveActiveTab / getActiveTab', () => {
         expect(getActiveTab.call(ctx, 'slide-1')).toBe('tab-2');
     });
 
+    it('keeps a separate tab for each group on the slide', () => {
+        const ctx = createMockContext({ 'slide-1': makeSlideState() });
+        saveActiveTab.call(ctx, 'slide-1', 'a2', ['a1', 'a2']);
+        saveActiveTab.call(ctx, 'slide-1', 'b2', ['b1', 'b2']);
+        saveActiveTab.call(ctx, 'slide-1', 'a1', ['a1', 'a2']);
+        expect(getActiveTab.call(ctx, 'slide-1', ['a1', 'a2'])).toBe('a1');
+        expect(getActiveTab.call(ctx, 'slide-1', ['b1', 'b2'])).toBe('b2');
+    });
+
     it('returns null when no tab saved', () => {
         const ctx = createMockContext({ 'slide-1': makeSlideState() });
         expect(getActiveTab.call(ctx, 'slide-1')).toBeNull();

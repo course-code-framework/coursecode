@@ -110,8 +110,8 @@ export class ElevenLabsProvider extends BaseTTSProvider {
         
         const voiceId = normalizedSettings.voice_id || defaults.voice_id;
         const modelId = normalizedSettings.model_id || defaults.model_id;
-        const stability = parseFloat(normalizedSettings.stability) || defaults.stability;
-        const similarityBoost = parseFloat(normalizedSettings.similarity_boost) || defaults.similarity_boost;
+        const stability = parseFloat(normalizedSettings.stability ?? defaults.stability);
+        const similarityBoost = parseFloat(normalizedSettings.similarity_boost ?? defaults.similarity_boost);
         
         const url = `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`;
         

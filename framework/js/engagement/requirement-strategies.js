@@ -15,6 +15,9 @@
  * requirements are also evaluated for other slides to unlock the menu.
  */
 
+/** Seconds a timeOnSlide requirement asks for (`seconds` is an accepted alias). */
+const getRequiredSeconds = req => req.minSeconds ?? req.seconds ?? 0;
+
 // ── Helpers for "view all" pattern ──────────────────────────────────
 function viewAllStrategy(trackedKey, totalKey, defaultLabel) {
     return {
@@ -119,7 +122,7 @@ const strategies = {
             const activeStartTime = slideStartTimes[ctx.slideId];
             if (activeStartTime) timeSpentMs += Date.now() - activeStartTime;
             const current = Math.floor(timeSpentMs / 1000);
-            const required = req.minSeconds || 0;
+            const required = getRequiredSeconds(req);
             return { met: current >= required, type: req.type, message: req.message, current, required };
         },
         progress(req, _tracked, _result, ctx) {
@@ -129,7 +132,7 @@ const strategies = {
             let timeSpentMs = slideDurations[ctx.slideId] || 0;
             const activeStartTime = slideStartTimes[ctx.slideId];
             if (activeStartTime) timeSpentMs += Date.now() - activeStartTime;
-            const minMs = (req.minSeconds || 0) * 1000;
+            const minMs = getRequiredSeconds(req) * 1000;
             return minMs > 0 ? Math.min(1, timeSpentMs / minMs) : 0;
         },
         label(_req, _tracked, result, ctx) {

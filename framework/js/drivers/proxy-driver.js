@@ -33,7 +33,7 @@ import {
     trimSuspendState,
     createSuspendOverflowError
 } from './suspend-data-trimming.js';
-import { serializeInteractionForScorm12 } from '../validation/scorm-validators.js';
+import { formatDescriptionForScorm2004, serializeInteractionForScorm12 } from '../validation/scorm-validators.js';
 
 // Message timeout (ms) — if proxy doesn't respond, something is wrong
 const MESSAGE_TIMEOUT = 5000;
@@ -360,7 +360,9 @@ export class ProxyDriver {
         if (objective.progress_measure !== null && objective.progress_measure !== undefined) {
             this._sendSetValue(`cmi.objectives.${index}.progress_measure`, String(objective.progress_measure));
         }
-        if (objective.description) this._sendSetValue(`cmi.objectives.${index}.description`, objective.description);
+        if (objective.description) {
+            this._sendSetValue(`cmi.objectives.${index}.description`, formatDescriptionForScorm2004(objective.description));
+        }
     }
 
     reportInteraction(interaction) {
@@ -385,7 +387,7 @@ export class ProxyDriver {
                 is12 ? convertTimestamp2004To12(interaction.timestamp) : interaction.timestamp
             );
         }
-        if (!is12 && interaction.description) this._sendSetValue(`${prefix}.description`, interaction.description);
+        if (!is12 && interaction.description) this._sendSetValue(`${prefix}.description`, formatDescriptionForScorm2004(interaction.description));
         if (interaction.weighting !== undefined && interaction.weighting !== null) {
             this._sendSetValue(`${prefix}.weighting`, String(interaction.weighting));
         }
@@ -394,6 +396,7 @@ export class ProxyDriver {
         }
         reported.correct_responses?.forEach((item, patternIndex) => {
             const pattern = typeof item === 'object' && item !== null && 'pattern' in item ? item.pattern : item;
+            if (pattern === '') return;
             this._sendSetValue(`${prefix}.correct_responses.${patternIndex}.pattern`, pattern);
         });
         reported.objectives?.forEach((objectiveId, objectiveIndex) => {
@@ -498,7 +501,7 @@ export class ProxyDriver {
             try {
                 results[fieldName] = await this._sendMessage('GetValue', cmiKey);
             } catch (error) {
-                if (requiredFields.has(fieldName)) {
+                if (requiredFields.has(fieldName) && !this._isUnsetValueError(fieldName, error)) {
                     throw new Error(`ProxyDriver: Cannot read required LMS value ${cmiKey}: ${error.message}`);
                 }
                 results[fieldName] = '';
@@ -540,6 +543,10 @@ export class ProxyDriver {
             this._cache.completion = results.completion || 'unknown';
             this._cache.success = results.success || 'unknown';
             this._cache.entry = results.entry || '';
+        }
+
+        if (is12 && this._cache.completion === 'not attempted') {
+            await this._markAttemptIncomplete();
         }
 
         const parseOptionalNumber = value => {
@@ -585,11 +592,47 @@ export class ProxyDriver {
             }
         }
 
+        // The entry value lasts for the whole LMS session, so after the course
+        // iframe reloads it still says ab-initio although progress was saved.
+        if (this._cache.entry === 'ab-initio' && this._cache.bookmark && this._suspendDataCache) {
+            this._cache.entry = 'resume';
+        }
+
         logger.debug('ProxyDriver: Pre-fetch complete', {
             bookmark: this._cache.bookmark,
             completion: this._cache.completion,
             hasSuspendData: this._suspendDataCache !== null
         });
+    }
+
+    /**
+     * Whether a SCORM 2004 GetValue failed only because the element has no
+     * value yet (403) or, for elements a course can start without, is not
+     * supported (401). The bridge reports the code in its error text.
+     */
+    _isUnsetValueError(fieldName, error) {
+        if (this._isScorm12()) return false;
+        const code = Number(/failed \((\d+)\)/.exec(error?.message || '')?.[1]);
+        return code === 403 || (code === 401 && fieldName !== 'suspendData');
+    }
+
+    /**
+     * SCORM 1.2 LMSs change a lesson_status still at "not attempted" to
+     * "completed" on LMSFinish, which would complete the course for a learner
+     * who only opened it.
+     */
+    async _markAttemptIncomplete() {
+        try {
+            const result = await this._sendMessage('SetValue', 'cmi.core.lesson_status', 'incomplete');
+            if (result !== true && result !== 'true') throw new Error('LMS rejected the value');
+            this._cache.completion = 'incomplete';
+        } catch (error) {
+            logger.warn('ProxyDriver: Could not set the initial lesson_status to incomplete', {
+                domain: 'scorm-proxy',
+                operation: 'markAttemptIncomplete',
+                error: error.message
+            });
+        }
     }
 
     // =========================================================================

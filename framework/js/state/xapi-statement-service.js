@@ -246,22 +246,24 @@ class XapiStatementService {
      * @private
      */
     async _handleNavigationChanged({ fromSlideId, toSlideId, slideTitle }) {
-        // Send statement for previous slide (if any)
-        if (fromSlideId && this._slideEntryTime) {
-            const duration = this._calculateDuration(this._slideEntryTime);
+        const previousTitle = this._currentSlideTitle;
+        const previousEntryTime = this._slideEntryTime;
 
-            await this._send('sendSlideStatement', {
-                id: fromSlideId,
-                title: this._currentSlideTitle || undefined,
-                verb: 'experienced',
-                duration: duration
-            }, 'slide statement');
-        }
-
-        // Track entry time and title for new slide
+        // Track the new slide before awaiting the send, so navigating or
+        // exiting during a slow request reports the right slide and time.
         this._currentSlideId = toSlideId;
         this._currentSlideTitle = slideTitle || null;
         this._slideEntryTime = Date.now();
+
+        // Send statement for previous slide (if any)
+        if (fromSlideId && previousEntryTime) {
+            await this._send('sendSlideStatement', {
+                id: fromSlideId,
+                title: previousTitle || undefined,
+                verb: 'experienced',
+                duration: this._calculateDuration(previousEntryTime)
+            }, 'slide statement');
+        }
     }
 
     /**

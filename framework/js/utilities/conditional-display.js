@@ -1,6 +1,7 @@
 import { eventBus } from '../core/event-bus.js';
 import engagementManager from '../engagement/engagement-manager.js';
 import flagManager from '../managers/flag-manager.js';
+import interactionManager from '../managers/interaction-manager.js';
 import * as NavigationState from '../navigation/NavigationState.js';
 
 /**
@@ -14,6 +15,9 @@ import * as NavigationState from '../navigation/NavigationState.js';
  * import { conditionalDisplay } from '../framework/js/utilities/conditional-display.js';
  * conditionalDisplay.showWhen(element, 'engagement.viewAllTabs');
  */
+
+// Longer than the CSS transition in utilities/visibility.css
+const HIDE_FALLBACK_MS = 400;
 
 /**
  * Parses a condition string into a structured condition object.
@@ -36,7 +40,9 @@ function parseCondition(conditionString) {
         throw new Error('Condition must be a string');
     }
 
-    const [type, value] = conditionString.split('.');
+    // Only the first dot separates type and value: flag and interaction names can contain dots
+    const [type, ...rest] = conditionString.split('.');
+    const value = rest.join('.');
 
     switch (type) {
         case 'engagement':
@@ -84,9 +90,11 @@ function evaluateCondition(condition, slideId) {
 
         case 'interaction': {
             const engagementState = engagementManager.getSlideState(slideId);
-            if (!engagementState) return false;
-
-            const interaction = engagementState.tracked.interactionsCompleted[condition.id];
+            // Slides without required engagement have no tracked state
+            const recorded = engagementState ? null : interactionManager.getInteraction(condition.id);
+            const interaction = engagementState
+                ? engagementState.tracked.interactionsCompleted[condition.id]
+                : recorded && { completed: true, correct: recorded.result === 'correct' };
 
             if (condition.requireCorrect) {
                 return interaction?.completed && interaction?.correct;
@@ -133,11 +141,8 @@ function setElementVisibility(element, show, options = {}) {
         onHide = null
     } = options;
 
-    // Clean up any pending transitionend handlers to prevent stale listeners
-    if (element._conditionalTransitionHandler) {
-        element.removeEventListener('transitionend', element._conditionalTransitionHandler);
-        element._conditionalTransitionHandler = null;
-    }
+    // Clean up any pending hide to prevent stale listeners
+    element._conditionalTransitionCleanup?.();
 
     if (show) {
         if (transition) {
@@ -154,16 +159,23 @@ function setElementVisibility(element, show, options = {}) {
             element.classList.remove('conditional-visible');
             element.classList.add('conditional-hidden');
 
-            // Wait for transition to complete before setting display:none
-            const handleTransitionEnd = () => {
+            // Wait for transition to complete before setting display:none. With
+            // reduced motion or inside a hidden parent there is no transition,
+            // so a timer hides the element as well.
+            const finishHiding = (event) => {
+                if (event && event.target !== element) return;
                 element.style.display = 'none';
-                element.removeEventListener('transitionend', handleTransitionEnd);
-                element._conditionalTransitionHandler = null;
+                element._conditionalTransitionCleanup();
             };
+            const timer = setTimeout(finishHiding, HIDE_FALLBACK_MS);
 
-            // Store the handler on the element so we can clean it up later
-            element._conditionalTransitionHandler = handleTransitionEnd;
-            element.addEventListener('transitionend', handleTransitionEnd);
+            // Store the cleanup on the element so showing it again cancels the hide
+            element._conditionalTransitionCleanup = () => {
+                clearTimeout(timer);
+                element.removeEventListener('transitionend', finishHiding);
+                element._conditionalTransitionCleanup = null;
+            };
+            element.addEventListener('transitionend', finishHiding);
         } else {
             element.style.display = 'none';
         }
@@ -265,8 +277,8 @@ class ConditionalDisplay {
                     events.add('flag:removed');
                     break;
                 case 'interaction':
-                    events.add('interaction:answered');
-                    events.add('interaction:completed');
+                    events.add('engagement:progress');
+                    events.add('interaction:recorded');
                     break;
             }
         });

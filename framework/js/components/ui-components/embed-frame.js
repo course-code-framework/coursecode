@@ -257,6 +257,7 @@ function handleReadyMessage(embedId) {
 function _resolvePath(src) {
     const portableSrc = resolvePortableAssetUrl(src);
     if (portableSrc !== src) return portableSrc;
+    if (/^(?:data|blob):/i.test(src)) return src;
 
     // Already absolute URL or protocol-relative
     if (src.startsWith('http://') || src.startsWith('https://') || src.startsWith('//')) {

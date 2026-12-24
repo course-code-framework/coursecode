@@ -19,7 +19,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { launchBrowser, loadCourse, URL } from './helpers/setup.js';
+import { launchBrowser, loadCourse, COURSE_URL } from './helpers/setup.js';
 import {
     goToSlide, getCurrentSlide, waitForReady,
     lmsReset, lmsScore, lmsCompletion, lmsInteractions,
@@ -394,7 +394,7 @@ describe('Session Resume with Assessment State', () => {
 
     it('should persist assessment state after page reload', async () => {
         // Reload the page (simulates session resume)
-        await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 15000 });
+        await page.goto(COURSE_URL, { waitUntil: 'domcontentloaded', timeout: 15000 });
         frame = await waitForReady(page);
 
         // Course should resume at the bookmarked slide

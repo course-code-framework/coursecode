@@ -37,7 +37,7 @@
 | `coursecode test-data` | Test data reporting webhook configuration |
 | `coursecode mcp` | Start MCP server for AI agent integration |
 
-When upgrading a project created before the Vite 8/browser-policy migration, run `coursecode upgrade --configs` and then `npm install`. The command backs up customized Vite/ESLint files, installs the managed Vite 8 dependency ranges, and removes the retired IE11 legacy plugin. Review the `.backup` files before deleting them.
+When upgrading a project created before the Vite 8/browser-policy migration, run `coursecode upgrade --configs` and then `npm install`. The command backs up customized Vite/ESLint files, installs the managed Vite 8 dependency ranges, and removes the retired IE11 legacy plugin. Review the backup files (`.backup`, then `.backup-2` and so on for later upgrades) before deleting them.
 
 **Format options** (for local `dev`, `build`, `preview` — not needed for cloud-deployed courses):
 ```bash
@@ -56,7 +56,7 @@ New projects created with `coursecode create` include example slides (prefixed `
 
 ## CLI Import (PowerPoint)
 
-Converts a `.pptx` file into a complete CourseCode project using the `presentation` layout. Each slide is exported as a PNG image and wrapped in an HTML slide file.
+Converts a `.pptx` file into a complete CourseCode project using the `presentation` layout. Each slide is exported as a PNG image and wrapped in a slide file.
 
 ```bash
 # Auto-export via PowerPoint (macOS only)
@@ -79,7 +79,7 @@ my-course/
 ├── course/
 │   ├── course-config.js          # layout: 'presentation', no engagement
 │   ├── assets/slides/            # slide-01.png … slide-N.png
-│   ├── slides/                   # slide-01.html … slide-N.html (<img> wrappers)
+│   ├── slides/                   # slide-01.js … slide-N.js (<img> wrappers)
 │   └── references/converted/      # Converted text from source documents
 └── framework/
 ```
@@ -170,7 +170,7 @@ To include the `/docs` folder in your repository, comment out `course-preview/` 
   - **API Log**: Every GetValue/SetValue call with timestamps
   - **Errors**: Validation warnings (invalid values, type mismatches, range errors)
 - **Content viewer**: Rendered course content as Markdown for quick reference (disable with `--no-content`)
-- **URL parameters**: `?skipGating=true`, `?learnerPreview=true`, `?debug=true`
+- **URL parameters**: `?skipGating=true`, `?learnerPreview=true`, and in the live preview `?debug=true` (exported previews have no Debug panel)
 - **MCP automation**: `coursecode mcp` starts an MCP server that connects to the preview for AI-controlled testing
 
 Live preview includes **automatic live reload**: when you save a file, Vite rebuilds and the course iframe refreshes automatically (stub LMS state is preserved).
@@ -474,7 +474,8 @@ Native HTML5, YouTube, or Vimeo:
 <div data-component="video-player"
      data-video-src="video/intro.mp4"
      data-video-id="intro-video"
-     data-video-poster="images/poster.jpg">
+     data-video-poster="images/poster.jpg"
+     data-video-captions="video/intro.vtt">
 </div>
 
 <!-- YouTube/Vimeo (platform controls, auto-detected) -->
@@ -485,6 +486,8 @@ Native HTML5, YouTube, or Vimeo:
 ```
 
 Gate with: `{ type: 'videoComplete', videoId: 'intro-video' }`
+
+`data-video-captions` takes a WebVTT file. Captions are on at first, and a CC button turns them off.
 
 > **Note:** External videos (YouTube/Vimeo) don't support progress tracking or completion gating.
 
@@ -1400,6 +1403,8 @@ engagement: {
     { type: 'viewAllPanels' },  // accordions
     { type: 'viewAllFlipCards' },
     { type: 'viewAllHotspots' },
+    { type: 'viewAllModals' },  // modal triggers with a data-modal-id
+    { type: 'viewAllLightboxes' },
     { type: 'interactionComplete', interactionId: 'q1', label: 'Quiz 1' },
     { type: 'allInteractionsComplete' },
     { type: 'scrollDepth', percentage: 80 },
@@ -1453,6 +1458,7 @@ Components auto-initialize via `data-component` attributes. No imports needed—
 | Interactive Timeline | `data-component="interactive-timeline"` | `viewAllTimelineEvents` |
 | Interactive Image | `data-component="interactive-image"` | `viewAllHotspots` |
 | Modal Trigger | `data-component="modal-trigger"` | `viewAllModals` |
+| Conditional | `data-component="conditional"` | None; shows content when a condition is met |
 | Carousel | `data-component="carousel"` | - |
 | Collapse | `data-component="collapse"` | - |
 | Dropdown | `data-component="dropdown"` | - |
@@ -1722,9 +1728,23 @@ Hotspots open modals by default. Link to accordion with `data-accordion-id="acco
 | Attribute | Values | Default |
 |-----------|--------|---------|
 | `data-tooltip-position` | `top`, `bottom`, `left`, `right` | `top` |
-| `data-tooltip-delay` | ms | `0` |
+| `data-tooltip-delay` | ms | `500` |
 | `data-tooltip-theme` | `dark`, `light` | `dark` |
 | `data-tooltip-width` | px | `280` |
+
+### Conditional Content
+
+Show or hide a block when an engagement requirement, flag, or interaction changes:
+
+```html
+<div data-component="conditional" data-condition="engagement.viewAllTabs">Shown after every tab is viewed</div>
+
+<!-- data-show-when="false" hides the block once the condition is met -->
+<div data-component="conditional" data-condition="flag.intro-done" data-show-when="false">Please finish the intro.</div>
+
+<!-- Several conditions: data-mode is "all" or "any" -->
+<div data-component="conditional" data-conditions="engagement.viewAllTabs,flag.step1-done" data-mode="all">…</div>
+```
 
 ---
 
@@ -1803,7 +1823,7 @@ Modal.hide();  // Close programmatically
 </button>
 ```
 
-**Engagement tracking:** Use `viewAllModals` requirement to ensure learners open all modals. Use `modalAudioComplete` if audio must be heard.
+**Engagement tracking:** Use the `viewAllModals` requirement to make sure learners open every modal. Only triggers with a `data-modal-id` count. Use `modalAudioComplete` if audio must be heard.
 
 ### Navigation
 
@@ -1881,12 +1901,12 @@ Three optional, config-driven tools for outbound communication. Each activates w
 | Tool | What it sends | Transport | Example backend |
 |------|--------------|-----------|-----------------|
 | **Error Reporter** | Framework errors (`*:error` events) | POST per error (60s dedup) | `cloudflare-error-worker.js` |
-| **Data Reporter** | Assessment results, objectives, interactions | Batched POST + `sendBeacon` on unload | `cloudflare-data-worker.js` |
+| **Data Reporter** | Assessment results, objectives, interactions | Batched POST (up to 100 records), sent on page close too | `cloudflare-data-worker.js` |
 | **Course Channel** | Any JSON (content-agnostic) | POST to send, SSE to receive | `cloudflare-channel-relay.js` |
 
 **Error Reporting** subscribes to all `*:error` EventBus events and sends to your endpoint. Test with `coursecode test-errors`.
 
-**Data Reporting** batches learning records (assessments, objectives, interactions) and flushes on batch size or timer. Uses `sendBeacon` on page close.
+**Data Reporting** batches learning records (assessments, objectives, interactions) and flushes on batch size or timer. When the page closes, the rest is sent with `sendBeacon` for same-domain endpoints, or a keepalive `fetch` for other domains and endpoints with an API key.
 
 **Course Channel** is a generic pub/sub pipe. Send any JSON; receive via EventBus. The relay endpoint is a dumb fan-out router — it doesn't interpret messages. Use for live sync, polling, instructor commands, or anything else.
 

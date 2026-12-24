@@ -55,7 +55,7 @@ import * as NavigationState from '../../navigation/NavigationState.js';
 import { logger } from '../../utilities/logger.js';
 import { iconManager } from '../../utilities/icons.js';
 import { normalizeCompletionThreshold } from '../../utilities/media-utils.js';
-import { resolvePortableAssetUrl } from '../../utilities/portable-assets.js';
+import { resolveCourseAssetUrl, resolvePortableAssetUrl } from '../../utilities/portable-assets.js';
 
 /** @type {Map<string, VideoPlayer>} Active player instances */
 const playerInstances = new Map();
@@ -135,9 +135,11 @@ function detectExternalVideo(url) {
 function resolvePath(src) {
     const portableSrc = resolvePortableAssetUrl(src);
     if (portableSrc !== src) return portableSrc;
+    if (/^(?:data|blob):/i.test(src)) return src;
     if (src.startsWith('http') || src.startsWith('/') || src.startsWith('./')) {
         return src;
     }
+    if (/^(?:course\/)?assets\//.test(src)) return resolveCourseAssetUrl(src);
     return resolvePortableAssetUrl(`./course/assets/${src}`);
 }
 
@@ -233,6 +235,7 @@ class VideoPlayer {
                     <iframe
                         class="video-player-iframe"
                         src="${embedUrl}"
+                        title="${type === 'youtube' ? 'YouTube' : 'Vimeo'} video"
                         frameborder="0"
                         allow="autoplay; fullscreen"
                         data-testid="video-${this.videoId}"
@@ -258,7 +261,7 @@ class VideoPlayer {
                         data-testid="video-${this.videoId}"
                     >
                         <source src="${resolvedSrc}" type="video/mp4">
-                        ${resolvedCaptions ? `<track kind="captions" src="${resolvedCaptions}" srclang="en" label="English">` : ''}
+                        ${resolvedCaptions ? `<track kind="captions" src="${resolvedCaptions}" srclang="en" label="English" default>` : ''}
                         Your browser does not support the video element.
                     </video>
                     <div class="video-player-overlay" data-action="video-play-pause">
@@ -291,6 +294,8 @@ class VideoPlayer {
                         <span class="video-icon video-icon-unmuted" aria-hidden="true">${iconManager.getIcon('volume-2')}</span>
                         <span class="video-icon video-icon-muted" aria-hidden="true" style="display:none;">${iconManager.getIcon('volume-x')}</span>
                     </button>
+                    ${resolvedCaptions ? `<button type="button" class="video-btn video-btn-captions" aria-label="Captions" aria-pressed="true"
+                        data-action="video-captions" data-testid="video-captions-${this.videoId}">CC</button>` : ''}
                     <button type="button" class="video-btn video-btn-fullscreen" aria-label="Enter fullscreen"
                         data-action="video-fullscreen" data-testid="video-fullscreen-${this.videoId}">
                         <span class="video-icon video-icon-expand" aria-hidden="true">${iconManager.getIcon('maximize')}</span>
@@ -369,6 +374,9 @@ class VideoPlayer {
             case 'video-mute':
                 this._toggleMute();
                 break;
+            case 'video-captions':
+                this._toggleCaptions(target);
+                break;
             case 'video-fullscreen':
                 this._toggleFullscreen();
                 break;
@@ -390,6 +398,15 @@ class VideoPlayer {
     _toggleMute() {
         if (!this.video) return;
         this.video.muted = !this.video.muted;
+        this._setMutedState(this.video.muted);
+    }
+
+    _toggleCaptions(button) {
+        const track = this.video?.textTracks?.[0];
+        if (!track) return;
+        const show = track.mode !== 'showing';
+        track.mode = show ? 'showing' : 'hidden';
+        button.setAttribute('aria-pressed', String(show));
     }
 
     _toggleFullscreen() {
@@ -401,6 +418,9 @@ class VideoPlayer {
                 wrapper.requestFullscreen();
             } else if (wrapper.webkitRequestFullscreen) {
                 wrapper.webkitRequestFullscreen();
+            } else {
+                // iPhone Safari only offers fullscreen on the video itself
+                this.video?.webkitEnterFullscreen?.();
             }
         } else {
             if (document.exitFullscreen) {
@@ -497,6 +517,11 @@ class VideoPlayer {
             completionThreshold: this.threshold
         });
 
+        // Already watched, so 'video:complete' won't fire again
+        if (videoManager.isVideoCompleted(this.contextId)) {
+            this._trackCompletion();
+        }
+
         // Autoplay if configured
         if (this.autoplay) {
             this.video.play().catch(err => {
@@ -505,12 +530,19 @@ class VideoPlayer {
         }
     }
 
+    _trackCompletion() {
+        const currentSlideId = NavigationState.getCurrentSlideId();
+        if (currentSlideId) {
+            engagementManager.trackStandaloneVideoComplete(currentSlideId, this.videoId);
+        }
+    }
+
     _subscribeToVideoEvents() {
         this.eventHandlers.loaded = ({ contextId, duration }) => {
             if (contextId === this.contextId) {
                 this._updateDuration(duration);
                 // Sync mute state
-                this._setMutedState(videoManager.getState().isMuted);
+                this._setMutedState(this.video.muted);
             }
         };
 
@@ -535,18 +567,15 @@ class VideoPlayer {
             }
         };
 
-        this.eventHandlers.progress = ({ position, duration }) => {
-            if (videoManager.getState().contextId === this.contextId) {
+        this.eventHandlers.progress = ({ contextId, position, duration }) => {
+            if (contextId === this.contextId) {
                 this._updateProgress(position, duration);
             }
         };
 
         this.eventHandlers.complete = ({ contextId }) => {
-            if (contextId === this.contextId && this.required) {
-                const currentSlideId = NavigationState.getCurrentSlideId();
-                if (currentSlideId) {
-                    engagementManager.trackStandaloneVideoComplete(currentSlideId, this.videoId);
-                }
+            if (contextId === this.contextId) {
+                this._trackCompletion();
             }
         };
 

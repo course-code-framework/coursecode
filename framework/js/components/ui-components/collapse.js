@@ -44,6 +44,9 @@ export const metadata = {
 
 import { logger } from '../../utilities/logger.js';
 
+// Longer than the CSS transitions in components/collapse.css
+const SETTLE_FALLBACK_MS = 600;
+
 /**
  * Initializes a collapse component.
  * @param {HTMLElement} container - The main container for the collapse component.
@@ -70,8 +73,19 @@ export function init(container) {
     }
 
     const isExpanded = trigger.getAttribute('aria-expanded') === 'true';
-    panel.style.maxHeight = isExpanded ? `${panel.scrollHeight}px` : '0';
     container.classList.toggle('expanded', isExpanded);
+
+    let settleTimer = null;
+
+    // End state: an open panel has no height limit, so content that grows or was
+    // measured while hidden (inactive tab) isn't cut off. A closed one is
+    // display: none for accessibility and performance.
+    const settle = () => {
+        clearTimeout(settleTimer);
+        const expanded = trigger.getAttribute('aria-expanded') === 'true';
+        panel.style.display = expanded ? 'block' : 'none';
+        panel.style.maxHeight = expanded ? 'none' : '0';
+    };
 
     const toggle = () => {
         const currentlyExpanded = trigger.getAttribute('aria-expanded') === 'true';
@@ -84,31 +98,30 @@ export function init(container) {
             panel.style.display = 'block'; // Make it visible before calculating scrollHeight
             panel.style.maxHeight = `${panel.scrollHeight}px`;
         } else {
-            // Collapsing
+            // Collapsing: animate from the current height
+            panel.style.maxHeight = `${panel.scrollHeight}px`;
+            void panel.offsetHeight;
             panel.style.maxHeight = '0';
         }
+
+        // With reduced motion there is no transitionend
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(settle, SETTLE_FALLBACK_MS);
     };
 
-    // Handle transition end to set display: none for accessibility and performance
-    const handleTransitionEnd = () => {
-        if (trigger.getAttribute('aria-expanded') === 'false') {
-            panel.style.display = 'none';
-        }
+    const handleTransitionEnd = (event) => {
+        if (event.target === panel) settle();
     };
     panel.addEventListener('transitionend', handleTransitionEnd);
-    
-    // Ensure panel is correctly displayed or hidden on init
-    if (trigger.getAttribute('aria-expanded') === 'false') {
-        panel.style.display = 'none';
-    } else {
-        panel.style.display = 'block';
-    }
 
+    // Ensure panel is correctly displayed or hidden on init
+    settle();
 
     trigger.addEventListener('click', toggle);
 
     return {
         destroy: () => {
+            clearTimeout(settleTimer);
             trigger.removeEventListener('click', toggle);
             panel.removeEventListener('transitionend', handleTransitionEnd);
         }

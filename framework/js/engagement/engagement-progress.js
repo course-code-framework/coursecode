@@ -17,11 +17,14 @@ import { getTrackedFieldDefaults } from './requirement-strategies.js';
  * @param {array} requirements - The requirements array
  * @param {object} strategies - The requirement strategies map
  * @param {object} ctx - The strategy context
+ * @param {object} [options]
+ * @param {'all'|'any'} [options.mode='all'] - Whether every requirement or any one completes the slide
+ * @param {string} [options.message] - Author's tooltip, shown instead of the generated one until complete
  * @returns {object} Progress summary with percentage, items, and tooltip
  */
-export function calculateProgress(slideId, tracked, requirements, strategies, ctx) {
+export function calculateProgress(slideId, tracked, requirements, strategies, ctx, { mode = 'all', message = null } = {}) {
     const items = [];
-    let totalProgress = 0;
+    const progressValues = [];
 
     for (const req of requirements) {
         const strategy = strategies[req.type];
@@ -35,14 +38,21 @@ export function calculateProgress(slideId, tracked, requirements, strategies, ct
             complete: result.met
         });
 
-        totalProgress += requirementProgress;
+        progressValues.push(requirementProgress);
     }
 
-    const percentage = requirements.length > 0
-        ? Math.round((totalProgress / requirements.length) * 100)
-        : 100;
+    let percentage = 100;
+    if (requirements.length > 0) {
+        const isAny = mode === 'any';
+        const complete = isAny ? items.some(item => item.complete) : items.every(item => item.complete);
+        const progress = isAny
+            ? Math.max(...progressValues)
+            : progressValues.reduce((sum, value) => sum + value, 0) / requirements.length;
+        // Never round an unfinished slide up to 100%, which reads as complete
+        percentage = complete ? 100 : Math.min(99, Math.round(progress * 100));
+    }
 
-    const tooltip = buildTooltip(items, percentage);
+    const tooltip = message && percentage < 100 ? message : buildTooltip(items, percentage, mode);
 
     return { percentage, items, tooltip };
 }
@@ -51,9 +61,10 @@ export function calculateProgress(slideId, tracked, requirements, strategies, ct
  * Builds a tooltip string from progress items.
  * @param {array} items - Progress items with labels and completion status
  * @param {number} percentage - Completion percentage
+ * @param {'all'|'any'} [mode='all'] - Joins the items with "and" or "or"
  * @returns {string} Tooltip text
  */
-export function buildTooltip(items, percentage) {
+export function buildTooltip(items, percentage, mode = 'all') {
     if (!items || items.length === 0) {
         return `Slide Progress: ${percentage}%`;
     }
@@ -68,13 +79,14 @@ export function buildTooltip(items, percentage) {
     }
 
     const labels = incomplete.map(item => item.label);
+    const conjunction = mode === 'any' ? 'or' : 'and';
 
     if (labels.length === 1) {
         return labels[0];
     } else if (labels.length === 2) {
-        return `${labels[0]} and ${labels[1]}`;
+        return `${labels[0]} ${conjunction} ${labels[1]}`;
     } else {
-        return `${labels.slice(0, -1).join(', ')}, and ${labels.at(-1)}`;
+        return `${labels.slice(0, -1).join(', ')}, ${conjunction} ${labels.at(-1)}`;
     }
 }
 

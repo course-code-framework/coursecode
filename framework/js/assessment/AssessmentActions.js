@@ -24,7 +24,8 @@ import {
     roundPercentage,
     resolvePassingScore,
     formatScoreForDisplay,
-    buildResultsActionButton
+    buildResultsActionButton,
+    getRemedialSlideIds
 } from './assessment-results.js';
 import { computeQuestionSetSignature } from './question-set-signature.js';
 
@@ -346,7 +347,7 @@ export function createAssessmentActions(stateManager, uiManager, questionInstanc
     }
 
     async function handleGoToRemedial() {
-        const remedialSlideIds = settings.remedialSlideIds || [];
+        const remedialSlideIds = getRemedialSlideIds(settings);
         if (remedialSlideIds.length === 0) {
             const error = new Error('No remedial slides configured');
             logger.error(error.message, { domain: 'assessment', operation: 'handleGoToRemedial', stack: error.stack, assessmentId: config.id });
@@ -371,7 +372,20 @@ export function createAssessmentActions(stateManager, uiManager, questionInstanc
         });
     }
 
+    // Saving to the LMS can take seconds while Submit is still on screen
+    let isSubmitting = false;
+
     async function submitAssessment() {
+        if (isSubmitting) return;
+        isSubmitting = true;
+        try {
+            await _performSubmission();
+        } finally {
+            isSubmitting = false;
+        }
+    }
+
+    async function _performSubmission() {
         const session = stateManager.getSession();
         if (!session) {
             const errorMessage = `[AssessmentActions:${config.id}] No session data found, cannot submit`;

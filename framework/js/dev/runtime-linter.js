@@ -485,7 +485,7 @@ async function renderSlideToDOM(slideModule) {
 
     let slideContainer;
     try {
-        slideContainer = slideModule.slide.render(null, context);
+        slideContainer = await slideModule.slide.render(null, context);
     } catch (err) {
         if (err.message && err.message.includes('StateManager: Not initialized')) {
             slideContainer = document.createElement('div');
@@ -623,11 +623,12 @@ function validateRequirement(slideId, requirement, renderedContent, errors, _war
         }
 
         case 'timeOnSlide': {
-            if (!requirement.minSeconds) {
+            const minSeconds = requirement.minSeconds ?? requirement.seconds;
+            if (!minSeconds) {
                 errors.push(`Slide "${slideId}" has 'timeOnSlide' requirement without minSeconds property.`);
             }
-            if (requirement.minSeconds < 0) {
-                errors.push(`Slide "${slideId}" timeOnSlide minSeconds must be positive (got ${requirement.minSeconds}).`);
+            if (minSeconds < 0) {
+                errors.push(`Slide "${slideId}" timeOnSlide minSeconds must be positive (got ${minSeconds}).`);
             }
             break;
         }

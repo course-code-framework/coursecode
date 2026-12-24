@@ -438,10 +438,23 @@ function _subscribeToAudioEvents() {
         _updateProgress(position, duration);
     });
 
+    // Seeking back after the end makes the button play from there again
+    eventBus.on('audio:seek', ({ position }) => {
+        if (hasEnded && position < audioManager.getState().duration) {
+            hasEnded = false;
+            _setPlayingState(false);
+        }
+    });
+
     // Update mute button state
     eventBus.on('audio:stateChange', ({ state, reason }) => {
         if (reason === 'volumechange') {
             _setMutedState(state.isMuted);
+        } else if (reason === 'error' && state.contextId && state.contextType === 'slide') {
+            // Leave the loading state so the learner can press play to retry
+            show(false);
+            setControlsEnabled(true);
+            _setPlayingState(false);
         }
     });
 }
@@ -653,7 +666,7 @@ export function initAudioControlsInContainer(container) {
     if (!container) return;
 
     // Set up event delegation for audio controls within this container
-    container.addEventListener('click', (event) => {
+    const handleClick = (event) => {
         const target = event.target.closest('[data-action]');
         if (!target) return;
 
@@ -674,7 +687,8 @@ export function initAudioControlsInContainer(container) {
                 audioManager.toggleMute();
                 break;
         }
-    });
+    };
+    container.addEventListener('click', handleClick);
 
     // Update UI state for this container's audio controls
     _updateContainerAudioState(container);
@@ -690,6 +704,7 @@ export function initAudioControlsInContainer(container) {
 
     // Store cleanup function on container for removal later
     container._audioStateUpdateCleanup = () => {
+        container.removeEventListener('click', handleClick);
         eventBus.off('audio:play', updateHandler);
         eventBus.off('audio:pause', updateHandler);
         eventBus.off('audio:stateChange', updateHandler);
@@ -850,6 +865,11 @@ class StandaloneAudioPlayer {
         this._setupEventListeners();
         this._subscribeToAudioEvents();
 
+        // Already listened to, so 'audio:completed' won't fire again
+        if (audioManager.isAudioCompleted(this.contextId)) {
+            this._trackCompletion();
+        }
+
         // Sync mute button with current global mute state
         this._setMutedState(audioManager.getState().isMuted);
 
@@ -978,6 +998,13 @@ class StandaloneAudioPlayer {
         this.dragCleanup = cleanupDrag;
     }
 
+    _trackCompletion() {
+        const currentSlideId = NavigationState.getCurrentSlideId();
+        if (currentSlideId) {
+            engagementManager.trackStandaloneAudioComplete(currentSlideId, this.audioId);
+        }
+    }
+
     _subscribeToAudioEvents() {
         this.eventHandlers.loadStart = ({ contextId }) => {
             if (contextId === this.contextId) {
@@ -1036,15 +1063,17 @@ class StandaloneAudioPlayer {
         this.eventHandlers.stateChange = ({ state, reason }) => {
             if (reason === 'volumechange') {
                 this._setMutedState(state.isMuted);
+            } else if (reason === 'error' && state.contextId === this.contextId) {
+                // Leave the loading state so the learner can press play to retry
+                this.container.classList.remove('audio-player-loading');
+                this._setControlsEnabled(true);
+                this._setPlayingState(false);
             }
         };
 
         this.eventHandlers.completed = ({ contextId }) => {
-            if (contextId === this.contextId && this.required) {
-                const currentSlideId = NavigationState.getCurrentSlideId();
-                if (currentSlideId) {
-                    engagementManager.trackStandaloneAudioComplete(currentSlideId, this.audioId);
-                }
+            if (contextId === this.contextId) {
+                this._trackCompletion();
             }
         };
 
@@ -1061,6 +1090,7 @@ class StandaloneAudioPlayer {
 
     _resetUI() {
         this.container.classList.remove('audio-player-loading');
+        this._setControlsEnabled(true);
         this._setPlayingState(false);
         this._updateProgress(0, 0);
         if (this.elements.timeDuration) {

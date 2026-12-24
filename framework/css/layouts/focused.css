@@ -137,11 +137,12 @@
 }
 
 /* ============================================================================
-   FOCUSED LAYOUT SIDEBAR FOOTER - Horizontal status bar (same as article)
+   FOCUSED/PRESENTATION SIDEBAR FOOTER - Horizontal status bar (same as article)
    ============================================================================ */
 
-/* Show sidebar footer in focused layout when sidebar is enabled */
-[data-layout="focused"][data-sidebar-enabled="true"] .nav-sidebar-footer {
+/* Show sidebar footer when sidebar is enabled. These layouts hide the header and
+   the footer exit button, so it is the only place to exit or change settings. */
+:is([data-layout="focused"], [data-layout="presentation"])[data-sidebar-enabled="true"] .nav-sidebar-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -152,7 +153,7 @@
 }
 
 /* Exit link - subtle text link style */
-[data-layout="focused"] .sidebar-exit-link {
+:is([data-layout="focused"], [data-layout="presentation"]) .sidebar-exit-link {
     display: flex;
     align-items: center;
     gap: var(--space-1);
@@ -167,31 +168,31 @@
     transition: opacity var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast);
 }
 
-[data-layout="focused"] .sidebar-exit-link:hover {
+:is([data-layout="focused"], [data-layout="presentation"]) .sidebar-exit-link:hover {
     opacity: 1;
     color: var(--color-danger);
     background: color-mix(in srgb, var(--color-danger) 8%, transparent);
 }
 
-[data-layout="focused"] .sidebar-exit-link:focus-visible {
+:is([data-layout="focused"], [data-layout="presentation"]) .sidebar-exit-link:focus-visible {
     opacity: 1;
     outline: var(--focus-ring-width) solid var(--focus-ring-color);
     outline-offset: var(--focus-ring-offset);
 }
 
-[data-layout="focused"] .sidebar-exit-link svg {
+:is([data-layout="focused"], [data-layout="presentation"]) .sidebar-exit-link svg {
     width: 14px;
     height: 14px;
 }
 
 /* Settings icon buttons - compact row */
-[data-layout="focused"] .sidebar-settings-icons {
+:is([data-layout="focused"], [data-layout="presentation"]) .sidebar-settings-icons {
     display: flex;
     align-items: center;
     gap: var(--space-1);
 }
 
-[data-layout="focused"] .sidebar-icon-btn {
+:is([data-layout="focused"], [data-layout="presentation"]) .sidebar-icon-btn {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -207,30 +208,30 @@
     transition: opacity var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast), transform var(--transition-interactive);
 }
 
-[data-layout="focused"] .sidebar-icon-btn:hover {
+:is([data-layout="focused"], [data-layout="presentation"]) .sidebar-icon-btn:hover {
     opacity: 1;
     background: var(--sidebar-hover-bg);
     border-color: color-mix(in srgb, var(--sidebar-active-text) 32%, transparent);
     transform: translateY(var(--motion-lift-sm));
 }
 
-[data-layout="focused"] .sidebar-icon-btn:active {
+:is([data-layout="focused"], [data-layout="presentation"]) .sidebar-icon-btn:active {
     transform: scale(var(--motion-press-scale));
 }
 
-[data-layout="focused"] .sidebar-icon-btn:focus-visible {
+:is([data-layout="focused"], [data-layout="presentation"]) .sidebar-icon-btn:focus-visible {
     opacity: 1;
     outline: var(--focus-ring-width) solid var(--focus-ring-color);
     outline-offset: var(--focus-ring-offset);
     border-color: color-mix(in srgb, var(--sidebar-active-text) 36%, transparent);
 }
 
-[data-layout="focused"] .sidebar-icon-btn svg {
+:is([data-layout="focused"], [data-layout="presentation"]) .sidebar-icon-btn svg {
     width: 16px;
     height: 16px;
 }
 
-[data-layout="focused"] .sidebar-icon-btn .icon-text {
+:is([data-layout="focused"], [data-layout="presentation"]) .sidebar-icon-btn .icon-text {
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-bold);
 }

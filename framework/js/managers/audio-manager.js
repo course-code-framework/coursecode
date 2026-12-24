@@ -18,7 +18,7 @@
 import { eventBus } from '../core/event-bus.js';
 import stateManager from '../state/index.js';
 import { logger } from '../utilities/logger.js';
-import { resolvePortableAssetUrl } from '../utilities/portable-assets.js';
+import { resolveCourseAssetUrl, resolvePortableAssetUrl } from '../utilities/portable-assets.js';
 import {
     DEFAULT_MEDIA_COMPLETION_THRESHOLD,
     normalizeCompletionThreshold
@@ -208,6 +208,7 @@ class AudioManager {
             // Mark as completed when audio ends (100% listened)
             this._checkAndMarkCompleted();
             
+            this._emitProgress();
             this._emitStateChange('ended');
             eventBus.emit('audio:ended', { contextId: this.state.contextId });
         });
@@ -245,6 +246,7 @@ class AudioManager {
             this._stopPositionUpdates();
             
             logger.error(`[AudioManager] Audio playback error: ${errorMessage}`, { domain: 'audio', operation: 'playback', src: this.state.currentSrc, contextId: this.state.contextId });
+            this._emitStateChange('error');
         });
 
         audio.addEventListener('volumechange', () => {
@@ -341,11 +343,7 @@ class AudioManager {
                 this._resetPlaybackTracking(this.state.position);
                 
                 // Emit progress event to sync UI with restored position
-                eventBus.emit('audio:progress', {
-                    position: this.state.position,
-                    duration: this.state.duration,
-                    percentage: this.getProgressPercentage()
-                });
+                this._emitProgress();
                 
                 // Re-apply mute state to audio element (browser may have reset it on new source)
                 // Do this BEFORE clearing _isSwitchingSource so the volumechange event is ignored
@@ -381,6 +379,9 @@ class AudioManager {
                 
                 // Clear the switching flag on real error
                 this._isSwitchingSource = false;
+                // Keep the resume point: a retry continues from it
+                this.state.position = savedPosition;
+                this.maxPositionReached = this._getHeardPosition(contextId) ?? savedPosition;
                 cleanup();
                 reject(new Error(`Failed to load audio: ${audioSrc}`));
             };
@@ -436,6 +437,14 @@ class AudioManager {
         if (!this.state.currentSrc) {
             logger.warn('[AudioManager] No audio loaded');
             return;
+        }
+
+        // A failed source never plays again until it is reloaded, so pressing
+        // play after a network error retries it from the same position
+        if (this.audio.error) {
+            const position = this.state.position;
+            this.audio.load();
+            if (position > 0) this.audio.currentTime = position;
         }
 
         try {
@@ -518,6 +527,9 @@ class AudioManager {
         this.audio.currentTime = clampedPosition;
         this.state.position = clampedPosition;
         this._resetPlaybackTracking(clampedPosition);
+
+        // Periodic updates only run during playback
+        this._emitProgress();
         
         eventBus.emit('audio:seek', { 
             contextId: this.state.contextId,
@@ -750,8 +762,13 @@ class AudioManager {
         if (portableSrc !== resolvedSrc) return portableSrc;
         
         // If already a full path or URL, return as-is
+        if (/^(?:data|blob):/i.test(resolvedSrc)) return resolvedSrc;
         if (resolvedSrc.startsWith('http') || resolvedSrc.startsWith('/') || resolvedSrc.startsWith('./')) {
             return this._appendCacheBuster(resolvedSrc);
+        }
+        // The documented "assets/audio/..." form already names the assets folder
+        if (/^(?:course\/)?assets\//.test(resolvedSrc)) {
+            return this._appendCacheBuster(resolveCourseAssetUrl(resolvedSrc));
         }
         // Otherwise, assume relative to course/assets/
         return this._appendCacheBuster(`./course/assets/${resolvedSrc}`);
@@ -787,6 +804,18 @@ class AudioManager {
         eventBus.emit('audio:stateChange', {
             state: this.getState(),
             reason
+        });
+    }
+
+    /**
+     * Emits the current position for the UI.
+     * @private
+     */
+    _emitProgress() {
+        eventBus.emit('audio:progress', {
+            position: this.state.position,
+            duration: this.state.duration,
+            percentage: this.getProgressPercentage()
         });
     }
 
@@ -830,6 +859,9 @@ class AudioManager {
      */
     _savePosition() {
         if (!this.state.contextId || !Number.isFinite(this.state.position)) return;
+        // The saved position isn't restored until the load finishes; saving now
+        // would overwrite it with 0
+        if (this._pendingLoadCancel) return;
         
         this.positionCache.set(this.state.contextId, this.state.position);
         const heard = Math.max(this.heardCache.get(this.state.contextId) || 0, this.maxPositionReached || 0);

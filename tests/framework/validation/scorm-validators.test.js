@@ -121,7 +121,7 @@ describe('formatLearnerResponseForScorm', () => {
         });
 
         it('formats min:max range per SCORM spec', () => {
-            expect(formatLearnerResponseForScorm('numeric', { min: 1, max: 10 })).toBe('1[:10]');
+            expect(formatLearnerResponseForScorm('numeric', { min: 1, max: 10 })).toBe('1[:]10');
         });
     });
 

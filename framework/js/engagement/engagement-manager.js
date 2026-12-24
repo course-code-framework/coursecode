@@ -249,7 +249,7 @@ class EngagementManager {
         if (!slideState) return null;
         const requirementsConfig = this._getRequirementsFromConfig(slideId);
         const requirements = requirementsConfig?.requirements || [];
-        return calculateProgress(slideId, slideState.tracked, requirements, strategies, this._buildContext(slideId, slideState));
+        return calculateProgress(slideId, slideState.tracked, requirements, strategies, this._buildContext(slideId, slideState), requirementsConfig);
     }
 
     // =========================================================================
@@ -311,7 +311,7 @@ class EngagementManager {
 
         let progress = {};
         try {
-            progress = calculateProgress(slideId, slideState.tracked, requirements, strategies, this._buildContext(slideId, slideState));
+            progress = calculateProgress(slideId, slideState.tracked, requirements, strategies, this._buildContext(slideId, slideState), requirementsConfig);
         } catch (error) {
             logger.error(`[EngagementManager] Error calculating progress for slide "${slideId}": ${error.message}`);
         }

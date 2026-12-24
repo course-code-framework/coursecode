@@ -40,9 +40,28 @@ let _courseId = null;
 
 const DEFAULT_BATCH_SIZE = 10;
 const DEFAULT_FLUSH_INTERVAL = 30000; // 30 seconds
+// Endpoints limit request size; CourseCode Cloud refuses more than 200 records
+const MAX_RECORDS_PER_REQUEST = 100;
 const INITIAL_RETRY_DELAY = 1000;
 const MAX_RETRY_DELAY = 30000;
 let retryDelay = INITIAL_RETRY_DELAY;
+
+// Browsers reject keepalive requests with bodies over 64 KiB.
+function fitsKeepalive(body) {
+    return new Blob([body]).size <= 60 * 1024;
+}
+
+/**
+ * sendBeacon always sends credentials, so browsers block JSON beacons to
+ * cross-origin endpoints that allow any origin ("*").
+ */
+function isCrossOrigin(endpoint) {
+    try {
+        return new URL(endpoint, window.location.href).origin !== new URL(window.location.href).origin;
+    } catch {
+        return false;
+    }
+}
 
 function scheduleFlush(delay) {
     if (flushTimer) return;
@@ -95,23 +114,27 @@ async function flush() {
         flushTimer = null;
     }
 
-    // Take all records, empty batch
-    const records = batch.splice(0);
+    // After an outage the batch can hold more than one request may carry
+    const records = batch.splice(0, MAX_RECORDS_PER_REQUEST);
     const payload = buildPayload(records);
 
     try {
         const headers = { 'Content-Type': 'application/json' };
         if (_config.apiKey) headers['Authorization'] = `Bearer ${_config.apiKey}`;
 
+        const body = JSON.stringify(payload);
         const response = await fetch(_config.endpoint, {
             method: 'POST',
             headers,
-            body: JSON.stringify(payload)
+            body,
+            // The batch sent on exit must survive the page closing
+            keepalive: fitsKeepalive(body)
         });
 
         if (response.ok) {
             retryDelay = INITIAL_RETRY_DELAY;
             logger.debug(`[DataReporter] Batch sent successfully (${records.length} records)`);
+            if (batch.length > 0) scheduleFlush(0);
         } else {
             logger.warn(`[DataReporter] Failed to send batch: ${response.status}`);
             // Re-queue failed records at front of batch
@@ -129,28 +152,30 @@ async function flush() {
 }
 
 /**
- * Emergency flush using sendBeacon (for page unload)
+ * Emergency flush for page unload: keepalive fetch when an API key or a
+ * cross-origin endpoint rules out sendBeacon
  */
 function emergencyFlush() {
-    if (batch.length === 0 || !_config?.endpoint) return;
+    if (!_config?.endpoint) return;
+    while (batch.length > 0) sendOnUnload(batch.splice(0, MAX_RECORDS_PER_REQUEST));
+}
 
-    const records = batch.splice(0);
+function sendOnUnload(records) {
     const payload = buildPayload(records);
     const body = JSON.stringify(payload);
 
-    // sendBeacon doesn't support custom headers, so when apiKey is configured
-    // we use fetch with keepalive (unload-safe) to include the auth header
-    if (_config.apiKey) {
+    // sendBeacon doesn't support custom headers either, so the API key also
+    // needs fetch with keepalive (unload-safe)
+    if (_config.apiKey || isCrossOrigin(_config.endpoint)) {
+        const headers = { 'Content-Type': 'application/json' };
+        if (_config.apiKey) headers['Authorization'] = `Bearer ${_config.apiKey}`;
         try {
             fetch(_config.endpoint, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${_config.apiKey}`
-                },
+                headers,
                 body,
-                keepalive: true
-            });
+                keepalive: fitsKeepalive(body)
+            }).catch(e => logger.warn(`[DataReporter] Emergency flush failed: ${e.message}`));
             logger.debug(`[DataReporter] Emergency flush: ${records.length} records sent via fetch+keepalive`);
         } catch {
             logger.warn('[DataReporter] Emergency flush: fetch+keepalive failed');

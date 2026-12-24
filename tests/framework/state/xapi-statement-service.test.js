@@ -569,3 +569,30 @@ describe('XapiStatementService: retry queue', () => {
         expect(service._retryQueue).toHaveLength(0);
     });
 });
+
+describe('XapiStatementService: navigation during a slow send', () => {
+    it('attributes each slide its own title and time, and exits on the current slide', async () => {
+        const driver = createMockDriver();
+        const pending = [];
+        driver.sendSlideStatement = vi.fn(() => new Promise(resolve => pending.push(resolve)));
+        service.initialize(driver);
+        vi.useFakeTimers();
+        try {
+            eventBus.emit('navigation:changed', { fromSlideId: null, toSlideId: 's1', slideTitle: 'One' });
+            vi.advanceTimersByTime(60000);
+            eventBus.emit('navigation:changed', { fromSlideId: 's1', toSlideId: 's2', slideTitle: 'Two' });
+            vi.advanceTimersByTime(5000); // the s1 statement is still being sent
+            eventBus.emit('navigation:changed', { fromSlideId: 's2', toSlideId: 's3', slideTitle: 'Three' });
+            vi.advanceTimersByTime(2000);
+            eventBus.emit('session:beforeTerminate');
+
+            expect(driver.sendSlideStatement.mock.calls.map(([{ id, title, duration }]) => [id, title, duration])).toEqual([
+                ['s1', 'One', 'PT1M0S'],
+                ['s2', 'Two', 'PT5S'],
+                ['s3', 'Three', 'PT2S']
+            ]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
