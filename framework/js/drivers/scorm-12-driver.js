@@ -47,7 +47,7 @@ function parseNonNegativeInteger(value) {
  */
 function mapStatusTo12(completionStatus, successStatus) {
     if (completionStatus === 'completed') {
-        if (successStatus === 'passed') return 'passed';
+        if (successStatus === 'passed') return 'completed';
         if (successStatus === 'failed') return 'failed';
         return 'completed';
     }
