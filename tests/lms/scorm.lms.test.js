@@ -190,7 +190,8 @@ describe(`${lms.name}, ${lms.format}`, () => {
         expect(kept).toMatchObject({ status: STATUS.passed, score: '100', grade: lms.grades.passed });
         expect(kept.interactions).toHaveLength(passed.interactions.length);
         const third = await open(learner, activities.exam);
-        await third.course.goTo('exam');
+        expect(await third.course.slide()).toBe('finish');
+        await third.course.goTo('exam', 'prev');
         expect(await third.course.text('#exam-container')).toMatch(/Passed[\s\S]*100%/);
     });
 
