@@ -5,7 +5,7 @@ require_once($CFG->dirroot . '/user/lib.php');
 require_once($CFG->libdir . '/enrollib.php');
 
 $options = harness_options(['username', 'password']);
-$userid = user_create_user((object) [
+$userid = \core\user::create_user((object) [
     'username' => $options['username'],
     'password' => $options['password'],
     'firstname' => 'Zoë',

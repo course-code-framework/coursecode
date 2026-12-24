@@ -1,19 +1,10 @@
 /** Moodle (SCORM 1.2): import, launch and records. Install it with tests/lms/moodle/install.sh. */
-import { execFileSync } from 'child_process';
-import path from 'path';
-import { LMS_DIR, stagePackage } from './paths.js';
-import { toSeconds } from './cmi.js';
+import { stagePackage } from './paths.js';
+import { runCli, toSeconds } from './cli.js';
 
 const BASE = 'http://lms.test';
 const PASSWORD = 'Learner-1234';
-
-function cli(script, options) {
-    const output = execFileSync('docker', [
-        'compose', 'exec', '-T', '--user', 'www-data', 'lms', 'php', `/harness/${script}.php`,
-        ...Object.entries(options).map(([name, value]) => `--${name}=${value}`)
-    ], { cwd: path.join(LMS_DIR, 'moodle'), encoding: 'utf8', maxBuffer: 1 << 26 });
-    return JSON.parse(output.trim().split('\n').at(-1));
-}
+const cli = (script, options) => runCli('moodle', script, options);
 
 /** Rows of cmi.<name>_0, cmi.<name>_1... as objects. */
 function rows(elements, name) {
@@ -29,6 +20,7 @@ export const moodle = {
     name: 'moodle',
     format: 'scorm1.2',
     suspendLimit: 4096,
+    grades: { passed: 100, failed: 57.14 },
 
     /** Adds a package. `popup` opens it in a new window. */
     importPackage(zip, { name, popup = false }) {
@@ -81,7 +73,7 @@ export const moodle = {
             exit: elements['cmi.core.exit'],
             totalSeconds: toSeconds(elements['cmi.core.total_time']),
             suspendData: elements['cmi.suspend_data'] ?? '',
-            comments: elements['cmi.comments'],
+            comments: elements['cmi.comments'] ? [elements['cmi.comments']] : [],
             interactions: rows(elements, 'interactions').map(row => ({
                 id: row.id,
                 type: row.type,

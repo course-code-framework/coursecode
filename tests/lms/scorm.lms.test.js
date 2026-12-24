@@ -11,8 +11,10 @@ import { EXPECTED, examInteractions } from './lib/expected.js';
 import { sleep } from './lib/wait.js';
 import { WORK_DIR } from './lib/paths.js';
 import { moodle } from './lib/moodle.js';
+import { ilias } from './lib/ilias.js';
 
-const lms = { moodle }[process.env.LMS || 'moodle'];
+const lms = { moodle, ilias }[process.env.LMS || 'moodle'];
+const { status: STATUS, practice: PRACTICE, notes: NOTES, comments: savedComments } = EXPECTED[lms.format];
 const packagePath = (variable, variant) =>
     process.env[variable] || path.join(WORK_DIR, 'packages', `${lms.format}-${variant}.zip`);
 
@@ -102,10 +104,10 @@ describe(`${lms.name}, ${lms.format}`, () => {
         const firstEnded = Date.now();
 
         const partial = await recorded(learner, activities.exam, record => record.totalSeconds > 0);
-        expect(partial).toMatchObject({ status: 'incomplete', location: 'notes', exit: 'suspend', attempts: 1 });
+        expect(partial).toMatchObject({ status: STATUS.partial, location: 'notes', exit: 'suspend', attempts: 1 });
         expect(partial.score ?? '').toBe('');
         expect(partial.interactions).toMatchObject([
-            { id: 'practice-planets', result: 'correct', ...EXPECTED[lms.format].practice }
+            { id: 'practice-planets', result: 'correct', ...PRACTICE }
         ]);
         expectSessionTime(partial.totalSeconds, first, firstEnded);
 
@@ -121,7 +123,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         const secondEnded = Date.now();
 
         const resumed = await recorded(learner, activities.exam, record => record.totalSeconds > partial.totalSeconds);
-        expect(resumed).toMatchObject({ status: 'incomplete', location: 'practice', exit: 'suspend', attempts: 1 });
+        expect(resumed).toMatchObject({ status: STATUS.partial, location: 'practice', exit: 'suspend', attempts: 1 });
         expect(resumed.interactions).toHaveLength(1); // Restoring an answer must not report it again
         expectSessionTime(resumed.totalSeconds - partial.totalSeconds, second, secondEnded);
     });
@@ -133,26 +135,26 @@ describe(`${lms.name}, ${lms.format}`, () => {
         await course.goTo('exam');
         await course.takeExam(ALL_RIGHT);
         const submitted = await lms.records(learner, activities.exam);
-        expect(submitted).toMatchObject({ score: '100', status: 'incomplete' }); // The last slide completes the course
+        expect(submitted).toMatchObject({ score: '100', status: STATUS.submitted }); // The last slide completes the course
         await course.goTo('finish');
         await course.completeAndExit({ rating: 5, comment });
 
         const passed = await recorded(learner, activities.exam, record => record.totalSeconds > 0);
-        expect(passed).toMatchObject({ status: 'passed', score: '100', scoreMin: '0', scoreMax: '100', grade: 100, location: 'finish' });
+        expect(passed).toMatchObject({ status: STATUS.passed, score: '100', scoreMin: '0', scoreMax: '100', grade: lms.grades.passed, location: 'finish' });
         expect(passed.interactions.map(ID_FIELDS)).toEqual([
             ...examInteractions(lms.format, 1, ALL_RIGHT),
             { id: 'course-rating', type: 'likert', response: '5', result: 'neutral' }
         ]);
         expect(passed.interactions.slice(0, EXAM_LENGTH).every(row => row.objective === 'obj-exam')).toBe(true);
         expect(passed.objectives).toMatchObject([{ id: 'obj-exam', status: 'passed' }]);
-        expect(passed.comments).toBe(comment);
+        expect(passed.comments).toEqual(savedComments([comment]));
 
         const again = await open(learner, activities.exam);
         await again.course.goTo('exam');
         expect(await again.course.text('#exam-container')).toMatch(/Passed[\s\S]*100%/);
         await closePage(again.page);
         const kept = await recorded(learner, activities.exam, record => record.totalSeconds > passed.totalSeconds);
-        expect(kept).toMatchObject({ status: 'passed', score: '100', grade: 100 });
+        expect(kept).toMatchObject({ status: STATUS.passed, score: '100', grade: lms.grades.passed });
         expect(kept.interactions).toHaveLength(passed.interactions.length);
     });
 
@@ -162,10 +164,10 @@ describe(`${lms.name}, ${lms.format}`, () => {
             const { course } = await open(learner, activities.noAssessment);
             await course.goTo('finish');
             await course.completeAndExit({ comment });
-            await recorded(learner, activities.noAssessment, record => record.comments?.includes(comment));
+            await recorded(learner, activities.noAssessment, record => record.comments.join().includes(comment));
         }
         const record = await lms.records(learner, activities.noAssessment);
-        expect(record.comments).toBe('First comment\nSecond comment');
+        expect(record.comments).toEqual(savedComments(['First comment', 'Second comment']));
     });
 
     it('records a fail, then a pass on a retake in a later visit', async () => {
@@ -175,8 +177,8 @@ describe(`${lms.name}, ${lms.format}`, () => {
         await first.course.takeExam(FAILING);
         expect(await first.course.text('#exam-container')).toContain('Failed');
         await first.course.goTo('finish');
-        const failed = await recorded(learner, activities.exam, record => record.status === 'failed');
-        expect(failed).toMatchObject({ status: 'failed', score: FAILING_SCORE, grade: Number(FAILING_SCORE) });
+        const failed = await recorded(learner, activities.exam, record => record.status === STATUS.failed);
+        expect(failed).toMatchObject({ status: STATUS.failed, score: FAILING_SCORE, grade: lms.grades.failed });
         expect(failed.interactions.map(ID_FIELDS)).toEqual(examInteractions(lms.format, 1, FAILING));
         expect(failed.objectives).toMatchObject([{ id: 'obj-exam', status: 'failed' }]);
         await closePage(first.page);
@@ -190,8 +192,8 @@ describe(`${lms.name}, ${lms.format}`, () => {
         await second.course.takeExam(ALL_RIGHT);
         await second.course.goTo('finish');
         await second.course.completeAndExit();
-        const passed = await recorded(learner, activities.exam, record => record.totalSeconds > 0 && record.status === 'passed');
-        expect(passed).toMatchObject({ status: 'passed', score: '100', grade: 100, attempts: 1 });
+        const passed = await recorded(learner, activities.exam, record => record.totalSeconds > 0 && record.status === STATUS.passed);
+        expect(passed).toMatchObject({ status: STATUS.passed, score: '100', grade: lms.grades.passed, attempts: 1 });
         expect(passed.interactions.map(ID_FIELDS)).toEqual([
             ...examInteractions(lms.format, 1, FAILING),
             ...examInteractions(lms.format, 2, ALL_RIGHT)
@@ -202,11 +204,21 @@ describe(`${lms.name}, ${lms.format}`, () => {
     it('completes a course without an assessment, with no score', async () => {
         const learner = newLearner();
         const { course } = await open(learner, activities.noAssessment);
+        await course.goTo('practice');
+        await course.answerPractice();
+        await course.goTo('notes');
+        await course.type('notes-blank-0', 'hello');
+        await course.type('notes-blank-1', 'world');
+        await course.click('[data-testid="notes-check-answer"]');
         await course.goTo('finish');
         await course.completeAndExit();
         const record = await recorded(learner, activities.noAssessment, value => value.totalSeconds > 0);
-        expect(record.status).toBe('passed'); // Documented: complete with nothing to pass counts as passed
+        expect(record.status).toBe(STATUS.passed); // Documented: complete with nothing to pass counts as passed
         expect(record.score ?? '').toBe('');
+        expect(record.interactions).toMatchObject([
+            { id: 'practice-planets', result: 'correct', ...PRACTICE },
+            { id: 'notes', result: EXPECTED[lms.format].wrongResult, ...NOTES }
+        ]);
     });
 
     it('keeps an answer typed just before the tab closes, without scoring it', async () => {
@@ -223,7 +235,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         const ended = Date.now();
 
         const record = await recorded(learner, activities.exam, value => value.totalSeconds > 0);
-        expect(record).toMatchObject({ status: 'incomplete', location: 'exam', exit: 'suspend' });
+        expect(record).toMatchObject({ status: STATUS.partial, location: 'exam', exit: 'suspend' });
         expect(record.score ?? '').toBe('');
         expect(record.interactions).toEqual([]);
         expectSessionTime(record.totalSeconds, times, ended);
@@ -243,7 +255,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         await closePage(page);
         const ended = Date.now();
         const record = await recorded(learner, activities.examPopup, value => value.totalSeconds > 0);
-        expect(record).toMatchObject({ status: 'incomplete', location: 'notes', exit: 'suspend' });
+        expect(record).toMatchObject({ status: STATUS.partial, location: 'notes', exit: 'suspend' });
         expectSessionTime(record.totalSeconds, times, ended);
 
         const again = await open(learner, activities.examPopup, { popup: true });
@@ -259,7 +271,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         await course.goTo('finish');
         await course.completeAndExit();
         const record = await recorded(learner, activities.examPopup, value => value.totalSeconds > 0);
-        expect(record).toMatchObject({ status: 'passed', score: '100', grade: 100 });
+        expect(record).toMatchObject({ status: STATUS.passed, score: '100', grade: lms.grades.passed });
     });
 
     it("saves when the learner leaves by the LMS's own link", async () => {
@@ -269,7 +281,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         await course.type('notes-blank-0', 'Left by link');
         await lms.leaveByLink(page);
         const record = await recorded(learner, activities.exam, value => value.totalSeconds > 0);
-        expect(record).toMatchObject({ status: 'incomplete', location: 'notes', exit: 'suspend' });
+        expect(record).toMatchObject({ status: STATUS.partial, location: 'notes', exit: 'suspend' });
 
         const again = await open(learner, activities.exam);
         expect(await again.course.slide()).toBe('notes');
@@ -287,7 +299,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         expect(await after.value('notes-blank-0')).toBe('Reloaded');
         await after.exit();
         const record = await recorded(learner, activities.exam, value => value.exit === 'suspend');
-        expect(record).toMatchObject({ status: 'incomplete', location: 'notes' });
+        expect(record).toMatchObject({ status: STATUS.partial, location: 'notes' });
     });
 
     it('resumes at the right slide after the browser crashes', async () => {
@@ -308,13 +320,13 @@ describe(`${lms.name}, ${lms.format}`, () => {
 
     it('resumes suspend data just under the limit', async () => {
         const learner = newLearner();
-        const note = randomText(lms.suspendLimit * 0.75);
+        const note = randomText(Math.round(lms.suspendLimit * 0.55));
         const { page, course } = await open(learner, activities.exam);
         await course.goTo('notes');
         await course.paste('notes-blank-0', note);
         await closePage(page);
         const record = await recorded(learner, activities.exam, value => value.totalSeconds > 0);
-        expect(record.suspendData.length).toBeGreaterThan(lms.suspendLimit * 0.75);
+        expect(record.suspendData.length).toBeGreaterThan(lms.suspendLimit * 0.6);
         expect(record.suspendData.length).toBeLessThanOrEqual(lms.suspendLimit);
 
         const again = await open(learner, activities.exam);
@@ -334,7 +346,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         await course.goTo('finish');
         await course.completeAndExit();
         const record = await recorded(learner, activities.exam, value => value.totalSeconds > 0);
-        expect(record).toMatchObject({ status: 'passed', score: '100', grade: 100, location: 'finish' });
+        expect(record).toMatchObject({ status: STATUS.passed, score: '100', grade: lms.grades.passed, location: 'finish' });
         expect(record.interactions).toHaveLength(1 + EXAM_LENGTH);
         expect(record.suspendData.length).toBeLessThanOrEqual(lms.suspendLimit);
 

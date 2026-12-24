@@ -35,18 +35,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  moodle:
-    name: Moodle SCORM 1.2 (${{ matrix.limits }} limits)
+  lms:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - limits: default
-            standard: 0
-          - limits: standard
+          - name: Moodle, SCORM 1.2
+            id: moodle
+            lms: moodle
+            format: scorm1.2
+          - name: Moodle, SCORM 1.2 standard mode
+            id: moodle-standard
+            lms: moodle
+            format: scorm1.2
             standard: 1
+          - name: ILIAS, SCORM 2004
+            id: ilias
+            lms: ilias
+            format: scorm2004
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -61,29 +70,29 @@ jobs:
         run: npm ci
 
       - name: Build the course packages
-        run: node tests/lms/build-course.js scorm1.2
+        run: node tests/lms/build-course.js ${{ matrix.format }}
 
-      - name: Install Moodle
-        run: tests/lms/moodle/install.sh
+      - name: Install the LMS
+        run: tests/lms/${{ matrix.lms }}/install.sh
         env:
-          MOODLE_SCORM_STANDARD: ${{ matrix.standard }}
+          MOODLE_SCORM_STANDARD: ${{ matrix.standard || 0 }}
 
       - name: Test
         run: npm run test:lms
         env:
-          LMS: moodle
+          LMS: ${{ matrix.lms }}
 
       - name: Collect LMS logs
         if: failure()
         run: |
           mkdir -p tests/lms/.work/artifacts
-          docker compose --file tests/lms/moodle/compose.yml logs --timestamps > tests/lms/.work/artifacts/lms.log
+          docker compose --file tests/lms/${{ matrix.lms }}/compose.yml logs --timestamps > tests/lms/.work/artifacts/lms.log
 
       - name: Upload screenshots, logs and packages
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: moodle-${{ matrix.limits }}
+          name: ${{ matrix.id }}
           path: |
             tests/lms/.work/artifacts
             tests/lms/.work/packages

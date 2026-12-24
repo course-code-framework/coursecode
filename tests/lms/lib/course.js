@@ -48,9 +48,30 @@ export class Course {
     }
 
     async click(selector) {
-        const element = await this.frame.waitForSelector(selector, { visible: true, timeout: 15000 });
+        const handle = await this.frame.waitForFunction(value => {
+            const found = document.querySelector(value);
+            // Some radio buttons and checkboxes are drawn by their label, and the input itself is hidden
+            const hiddenInput = found?.labels?.length && ['radio', 'checkbox'].includes(found.type) &&
+                !(found.checkVisibility({ opacityProperty: true }) && found.offsetWidth > 1);
+            const target = hiddenInput ? found.labels[0] : found;
+            if (!target?.checkVisibility()) return null;
+            const { left, right, width } = target.getBoundingClientRect();
+            return width && right > 0 && left < innerWidth ? target : null; // The closed menu waits off screen
+        }, { timeout: 15000 }, selector).catch(error => {
+            throw new Error(`Nothing to click for ${selector}`, { cause: error });
+        });
+        const element = handle.asElement();
         // Also scrolls the LMS page, when the course frame is longer than the window
-        await element.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await element.evaluate(async node => {
+            node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+            // Menus and dialogs slide in; wait until the target stops moving
+            for (let last = null, frame = 0; frame < 120; frame++) {
+                const { x, y } = node.getBoundingClientRect();
+                if (last === `${x},${y}`) return;
+                last = `${x},${y}`;
+                await new Promise(resolve => { setTimeout(resolve, 50); });
+            }
+        });
         await element.click();
         await element.dispose();
     }

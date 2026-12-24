@@ -1,0 +1,41 @@
+name: coursecode-ilias
+services:
+  db:
+    image: mariadb:11.4.14@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-flush-log-at-trx-commit=0 --skip-log-bin
+    environment:
+      MARIADB_DATABASE: ilias
+      MARIADB_USER: ilias
+      MARIADB_PASSWORD: ilias
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+    tmpfs: /var/lib/mysql
+    healthcheck:
+      test: healthcheck.sh --connect --innodb_initialized
+      interval: 1s
+      retries: 90
+  lms:
+    image: srsolutions/ilias:11.8-php8.4-apache@sha256:a5d7a6b7afa3c9eab1cf195697ed97b2ae978ff2eeb697e23748b1c8c9ad166c
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ['80:80']
+    environment:
+      ILIAS_AUTO_SETUP: '1'
+      ILIAS_HTTP_PATH: http://lms.test
+      ILIAS_ROOT_PASSWORD: Admin-1234
+      ILIAS_TIMEZONE: UTC
+      ILIAS_DB_HOST: db
+      ILIAS_DB_USER: ilias
+      ILIAS_DB_PASSWORD: ilias
+      ILIAS_DB_NAME: ilias
+    volumes:
+      - ./cli:/harness:ro
+      - ../.work/packages:/packages:ro
+    networks:
+      default:
+        aliases: [lms.test]
+    healthcheck:
+      # Apache starts after the image has set ILIAS up
+      test: curl --fail --silent --output /dev/null http://localhost/login.php
+      interval: 2s
+      start_period: 300s
+      retries: 30
