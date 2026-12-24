@@ -26,6 +26,7 @@ const ID_FIELDS = ({ id, type, response, result }) => ({ id, type, response, res
 let browser;
 let activities;
 let pageLog = [];
+let lastRecord; // For the failure artifacts
 let learnerCount = 0;
 
 beforeAll(async () => {
@@ -44,8 +45,10 @@ afterEach(async ({ task }) => {
         const name = task.name.replace(/\W+/g, '-').slice(0, 60);
         await saveScreenshots(browser, name);
         fs.writeFileSync(path.join(WORK_DIR, 'artifacts', `${name}.log`), pageLog.join('\n'));
+        fs.writeFileSync(path.join(WORK_DIR, 'artifacts', `${name}.json`), JSON.stringify(lastRecord, null, 2) ?? '');
     }
     pageLog = [];
+    lastRecord = undefined;
     // A failed scenario can take the browser with it
     if (!browser.connected) browser = await launchBrowser();
     for (const context of browser.browserContexts()) {
@@ -72,12 +75,17 @@ async function open(learner, activity, options) {
     return { context, lmsPage, page, course, launched, started: Date.now() };
 }
 
+async function readRecord(learner, activity) {
+    lastRecord = await lms.records(learner, activity);
+    return lastRecord;
+}
+
 /** The LMS record once it meets the condition, or the last one, for a useful diff. */
 async function recorded(learner, activity, condition, timeout = 20000) {
     const deadline = Date.now() + timeout;
     let record;
     do {
-        record = await lms.records(learner, activity);
+        record = await readRecord(learner, activity);
         if (condition(record)) return record;
         await sleep(500);
     } while (Date.now() < deadline);
@@ -134,7 +142,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         const { course } = await open(learner, activities.exam);
         await course.goTo('exam');
         await course.takeExam(ALL_RIGHT);
-        const submitted = await lms.records(learner, activities.exam);
+        const submitted = await readRecord(learner, activities.exam);
         expect(submitted).toMatchObject({ score: '100', status: STATUS.submitted }); // The last slide completes the course
         await course.goTo('finish');
         await course.completeAndExit({ rating: 5, comment });
@@ -166,7 +174,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
             await course.completeAndExit({ comment });
             await recorded(learner, activities.noAssessment, record => record.comments.join().includes(comment));
         }
-        const record = await lms.records(learner, activities.noAssessment);
+        const record = await readRecord(learner, activities.noAssessment);
         expect(record.comments).toEqual(savedComments(['First comment', 'Second comment']));
     });
 

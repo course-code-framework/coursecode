@@ -7,6 +7,7 @@ $options = harness_options(['zip', 'name', 'popup']);
 (new ilSetting('lm'))->set('scorm_lp_auto_activate', '1'); // Learning progress from the module's status
 $DIC->settings()->set('enable_tracking', '1');
 
+chdir('/var/www/html/public'); // The importer finds its stylesheets from here, as in a web request
 $module = new ilObjSCORM2004LearningModule();
 $module->setTitle($options['name']);
 $module->setSubType('scorm2004');
