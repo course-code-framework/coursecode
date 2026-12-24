@@ -264,7 +264,7 @@ export function createHotspotDesigner(imageElement, onSave) {
   // Shape selection
   ui.querySelectorAll('input[name="shape"]').forEach(input => {
     input.addEventListener('change', (e) => {
-      currentShape = e.target.value;
+      _currentShape = e.target.value;
     });
   });
 

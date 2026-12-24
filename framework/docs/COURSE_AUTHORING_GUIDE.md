@@ -604,6 +604,8 @@ createMatchingQuestion({
 });
 ```
 
+Several items may share the same `match` text; any target with that text is correct for them. With `'immediate'` there is no Check Answer button: the question completes when the last pair is matched.
+
 ### Drag-and-Drop
 
 ```javascript
@@ -634,12 +636,14 @@ createNumericQuestion({
   placeholder: 'Enter number...', units: 'items'
 });
 
-// Range-based
+// Range-based (set only `min` or only `max` for "at least" / "at most")
 createNumericQuestion({
   id: 'num2', prompt: 'Enter a number between 10 and 20:',
   correctRange: { min: 10, max: 20 }
 });
 ```
+
+Pressing Enter in the field checks the answer in practice questions. It does nothing in assessments, where answers are graded on submit.
 
 ### Hotspot
 
@@ -696,11 +700,16 @@ createLikertQuestion({
 });
 
 // Quiz mode: add correctAnswers: { q1: '4', q2: '5' }
+// Statements left out of correctAnswers aren't scored.
 ```
 
 ### Custom Interactions
 
 Add a `.js` file to `course/interactions/` that exports a `schema` with a `type` and a `create*` function. The factory name comes from `schema.type`: `select-answer` → `CourseCode.createSelectAnswerQuestion(config)`. Build it with `CourseCode.interactionHelpers`, read inside the factory. See "Extending with Plugins" in `framework/docs/USER_GUIDE.md` for the contract and a complete example.
+
+### Saved Answers
+
+Practice answers are saved as the learner works and restored when they return to the slide. A checked answer comes back with its feedback. If the learner changed it after checking, it comes back unchecked; after Reset, the question comes back blank. None of this undoes engagement progress: an interaction answered correctly once stays correct for `requireCorrect`.
 
 ### Interaction Methods
 

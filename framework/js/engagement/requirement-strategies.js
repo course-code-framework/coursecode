@@ -10,7 +10,9 @@
  *   progress(req, tracked, result, ctx) → number (0–1)
  *   label(req, tracked, result, ctx) → string
  *
- * ctx: { slideId, stateManager, interactionRegistry, formatTime, formatInteractionId }
+ * ctx: { slideId, isCurrentSlide, wasComplete, stateManager, interactionRegistry, formatTime, formatInteractionId }
+ * The interaction registry only holds the slide on screen (isCurrentSlide);
+ * requirements are also evaluated for other slides to unlock the menu.
  */
 
 // ── Helpers for "view all" pattern ──────────────────────────────────
@@ -71,20 +73,21 @@ const strategies = {
 
     allInteractionsComplete: {
         // shares interactionsCompleted field with interactionComplete
+        fields: { interactionsTotal: 0 },
         evaluate(req, tracked, ctx) {
-            const completedCount = Object.values(tracked.interactionsCompleted)
+            const completed = Object.values(tracked.interactionsCompleted)
                 .filter(i => req.requireCorrect ? (i.completed && i.correct) : i.completed).length;
-            const registered = ctx.interactionRegistry?.getAll() || [];
-            const total = registered.length;
-            return { met: total > 0 && completedCount >= total, type: req.type, message: req.message, completed: completedCount, total };
+            const onScreen = ctx.isCurrentSlide !== false;
+            const registered = onScreen ? (ctx.interactionRegistry?.getAll() || []).length : 0;
+            const total = Math.max(registered, tracked.interactionsTotal || 0);
+            // Progress saved before totals were stored has no count to compare
+            // against, so trust its recorded completion.
+            const met = total > 0 ? completed >= total : (!onScreen && ctx.wasComplete === true);
+            return { met, type: req.type, message: req.message, completed, total };
         },
-        progress(req, tracked, result, ctx) {
-            const registered = ctx.interactionRegistry?.getAll() || [];
-            const total = registered.length;
-            if (total <= 0) return 0;
-            const completedCount = Object.values(tracked.interactionsCompleted)
-                .filter(i => req.requireCorrect ? (i.completed && i.correct) : i.completed).length;
-            return completedCount / total;
+        progress(_req, _tracked, result) {
+            if (result.met) return 1;
+            return result.total > 0 ? result.completed / result.total : 0;
         },
         label(_req, _tracked, result) {
             return `Complete all interactions (${result.completed}/${result.total})`;
@@ -251,6 +254,7 @@ export const validTypes = Object.keys(strategies);
 
 // ── Core fields not owned by any single strategy ────────────────────
 const CORE_FIELDS = {
+    activeTab: null,
     flipCardsRegistered: [],
     interactiveImageHotspotsRegistered: [],
     lightboxesRegistered: []

@@ -743,7 +743,7 @@ All slides MUST have `engagement` config in `course-config.js`.
 | `viewAllHotspots` | - | `[data-component="interactive-image"]` |
 | `viewAllModals` | - | `[data-component="modal-trigger"]` with `data-modal-id` |
 | `interactionComplete` | `interactionId`, optional `label` | `[data-interaction-id]` |
-| `allInteractionsComplete` | - | Any `[data-interaction-id]` |
+| `allInteractionsComplete` | - | Any `[data-interaction-id]`. The slide's total is stored in `tracked.interactionsTotal` when it finishes rendering, because the interaction registry only holds the current slide |
 | `scrollDepth` | `percentage` | Scroll event tracking |
 | `timeOnSlide` | `minSeconds` | Session timer |
 | `slideAudioComplete` | - | Slide audio config |

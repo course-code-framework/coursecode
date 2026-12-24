@@ -261,11 +261,6 @@ export async function submitUserReport(description, options = {}) {
         payload.currentSlide = options.currentSlide;
     }
     
-    // Include recent logs if requested and available
-    if (options.includeLogs && typeof getRecentLogs === 'function') {
-        payload.recentLogs = getRecentLogs();
-    }
-    
     try {
         const headers = { 'Content-Type': 'application/json' };
         if (_config.apiKey) headers['Authorization'] = `Bearer ${_config.apiKey}`;

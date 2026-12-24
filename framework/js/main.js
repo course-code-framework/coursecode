@@ -562,6 +562,7 @@ async function initializeCourseApplication() {
                 render: async (options) => {
                     // 1. Clear registry and initialize engagement for the new slide
                     interactionRegistry.clear();
+                    engagementManager.setInteractionSlide(slide.id);
                     engagementManager.initSlide(slide.id, slide.engagement);
 
                     const renderContext = {
@@ -588,6 +589,7 @@ async function initializeCourseApplication() {
 
                     // 4. Finalize the interaction registry now that rendering is complete
                     interactionRegistry.setReady();
+                    engagementManager.registerInteractionTotal(slide.id, interactionRegistry.getAll().length);
 
                     // 5. Return the element created by the slide
                     return slideElement;

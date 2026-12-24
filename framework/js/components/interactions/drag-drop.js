@@ -10,8 +10,29 @@ import {
     escapeCssSelector,
     registerCoreInteraction,
     parseResponse,
-    resolveFeedbackMessage
+    resolveFeedbackMessage,
+    notifyResponseChange
 } from './interaction-base.js';
+import { escapeHTML, toAttributeText } from '../../utilities/utilities.js';
+
+/**
+ * Lists each zone with the items placed in it, for the results screen.
+ * @param {object} question - Question config (items, dropZones)
+ * @param {object} placements - Map of itemId to zoneId
+ * @param {string} itemClass - Class for each list entry
+ */
+function renderPlacementList(question, placements, itemClass) {
+    const itemName = (itemId) => question.items?.find(item => item.id === itemId)?.content ?? escapeHTML(String(itemId));
+
+    const rows = (question.dropZones || []).map(zone => {
+        const placed = Object.keys(placements).filter(itemId => placements[itemId] === zone.id);
+        return placed.length
+            ? `<li class="${itemClass}"><strong>${zone.label}:</strong> ${placed.map(itemName).join(', ')}</li>`
+            : '';
+    }).join('');
+
+    return rows ? `<ul class="list-disc pl-4 m-0">${rows}</ul>` : `<p class="${itemClass}">No items placed</p>`;
+}
 
 // Metadata for drag-drop interaction type
 export const metadata = {
@@ -35,16 +56,14 @@ export const metadata = {
         }
         return JSON.stringify(correctPlacements);
     },
-    formatCorrectAnswer: (_question, _correctAnswer) => {
-        return '<p class="correct-item">See correct placements above</p>';
+    formatCorrectAnswer: (question, _correctAnswer) => {
+        return renderPlacementList(question, JSON.parse(metadata.getCorrectAnswer(question)), 'correct-item');
     },
     formatUserResponse: (question, response) => {
         try {
-            const placements = typeof response === 'string' ? JSON.parse(response) : response;
-            const count = Object.keys(placements).length;
-            return `<p class="response-item">${count} item(s) placed</p>`;
+            return renderPlacementList(question, parseResponse(response || null, 'object') || {}, 'response-item');
         } catch (_error) {
-            return `<p class="response-item">${response}</p>`;
+            return `<p class="response-item">${escapeHTML(String(response))}</p>`;
         }
     }
 };
@@ -190,7 +209,7 @@ export function createDragDropQuestion(config) {
                       data-accepts="${zone.accepts.join(',')}"
                       data-max-items="${maxItems}"
                       role="region"
-                      aria-label="${zone.label}"
+                      aria-label="${toAttributeText(zone.label)}"
                       tabindex="0"
                       data-testid="${id}-drop-zone-${zone.id}"
                     >
@@ -477,11 +496,12 @@ function setupDragDropInteraction(container, questionObj, initialPlacements = {}
 
         item.addEventListener('dragend', (e) => {
             e.target.setAttribute('aria-grabbed', 'false');
+            state.draggedElement = null;
         });
 
         // Keyboard support for items
         item.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
+            if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('.remove-item')) {
                 e.preventDefault();
                 container.querySelectorAll('.drag-item').forEach(i => i.classList.remove('keyboard-selected'));
                 state.selectedForDrop = e.currentTarget;
@@ -522,7 +542,7 @@ function setupDragDropInteraction(container, questionObj, initialPlacements = {}
 
         // Keyboard support for zones
         zone.addEventListener('keydown', (e) => {
-            if ((e.key === 'Enter' || e.key === ' ') && state.selectedForDrop) {
+            if ((e.key === 'Enter' || e.key === ' ') && state.selectedForDrop && !e.target.closest('.remove-item')) {
                 e.preventDefault();
                 performDrop(container, state, state.selectedForDrop, e.currentTarget);
             }
@@ -612,9 +632,11 @@ function performDrop(container, state, item, zone) {
     const bankItem = container.querySelector(`.drag-items .drag-item[data-item-id="${escapeCssSelector(itemId)}"]`);
     if (bankItem) {
         setBankItemVisible(bankItem, false);
+        bankItem.classList.remove('keyboard-selected');
     }
     state.selectedForDrop = null;
     state.draggedElement = null;
+    notifyResponseChange(container);
 }
 
 /**
@@ -691,7 +713,7 @@ function renderDroppedItemHtml(interactionId, item) {
     return `
                             <div class="drag-item dropped" data-item-id="${item.id}" draggable="true" tabindex="0" role="button" aria-grabbed="false" data-testid="${interactionId}-dropped-item-${item.id}">
                                 ${item.content}
-                                <button type="button" class="remove-item" data-action="remove-item" data-item-id="${item.id}" aria-label="Remove ${item.content}" title="Remove this item" data-testid="${interactionId}-remove-${item.id}">×</button>
+                                <button type="button" class="remove-item" data-action="remove-item" data-item-id="${item.id}" aria-label="Remove ${toAttributeText(item.content)}" title="Remove this item" data-testid="${interactionId}-remove-${item.id}">×</button>
                             </div>
                         `;
 }
@@ -752,10 +774,11 @@ function setupDragListenersForItem(item, container, state) {
 
     item.addEventListener('dragend', (e) => {
         e.target.setAttribute('aria-grabbed', 'false');
+        state.draggedElement = null;
     });
 
     item.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('.remove-item')) {
             e.preventDefault();
             container.querySelectorAll('.drag-item').forEach(i => i.classList.remove('keyboard-selected'));
             state.selectedForDrop = e.currentTarget;
@@ -1019,4 +1042,10 @@ function removeItemFromZone(container, itemId) {
 
     // Update state
     delete state.placements[itemId];
+    if (state.selectedForDrop === droppedItem) {
+        state.selectedForDrop = null;
+    }
+    if (droppedItem) {
+        notifyResponseChange(container);
+    }
 }

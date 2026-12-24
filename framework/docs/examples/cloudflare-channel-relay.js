@@ -90,7 +90,7 @@ export class ChannelRelay {
 
     async fetch(request) {
         if (request.method === 'GET') {
-            return this.handleSSE();
+            return this.handleSSE(request);
         }
 
         if (request.method === 'POST') {
@@ -106,7 +106,7 @@ export class ChannelRelay {
     /**
      * SSE connection — client listens for messages
      */
-    handleSSE() {
+    handleSSE(request) {
         const { readable, writable } = new TransformStream();
         const writer = writable.getWriter();
         const encoder = new TextEncoder();
@@ -124,7 +124,7 @@ export class ChannelRelay {
         }, 30000);
 
         // Clean up when client disconnects
-        request?.signal?.addEventListener?.('abort', () => {
+        request.signal?.addEventListener('abort', () => {
             clearInterval(keepalive);
             this.clients.delete(client);
             writer.close().catch(() => {});

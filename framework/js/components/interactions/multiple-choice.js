@@ -11,6 +11,7 @@ import {
     registerCoreInteraction,
     resolveFeedbackMessage
 } from './interaction-base.js';
+import { escapeHTML, toAttributeText } from '../../utilities/utilities.js';
 
 // Metadata for multiple-choice interaction type
 export const metadata = {
@@ -147,9 +148,9 @@ export function createMultipleChoiceQuestion(config) {
             let html = `
                 <div class="interaction multiple-choice" data-interaction-id="${id}">
                     <div class="question-prompt">
-                        <h3>${prompt}</h3>
+                        <h3 id="${id}_prompt">${prompt}</h3>
                     </div>
-                    <div class="${multiple ? 'checkbox-group' : 'radio-group'}">
+                    <div class="${multiple ? 'checkbox-group' : 'radio-group'}" role="${multiple ? 'group' : 'radiogroup'}" aria-labelledby="${id}_prompt">
             `;
 
             choices.forEach((choice, index) => {
@@ -161,15 +162,15 @@ export function createMultipleChoiceQuestion(config) {
                 const isChecked = initialValues.includes(choice.value);
 
                 html += `
-                    <label class="${optionClass}" role="option" aria-selected="${isChecked}">
+                    <label class="${optionClass}">
                         <input
                           type="${inputType}"
                           id="${choiceId}"
                           name="${id}_choice"
-                          value="${choice.value}"
+                          value="${escapeHTML(String(choice.value))}"
                           ${isChecked ? 'checked' : ''}
-                          aria-describedby="${id}_feedback ${choiceId}_description"
-                          aria-label="${choice.text}"
+                          aria-describedby="${id}_feedback${choice.description ? ` ${choiceId}_description` : ''}"
+                          aria-label="${toAttributeText(choice.text)}"
                           tabindex="0"
                           data-testid="${id}-choice-${index}"
                         />
@@ -191,7 +192,6 @@ export function createMultipleChoiceQuestion(config) {
 
             container.innerHTML = html;
 
-            // Setup ARIA state management and keyboard navigation
             setupAccessibility(container, questionObj);
 
             // Attach event handler only in uncontrolled mode
@@ -290,11 +290,9 @@ export function createMultipleChoiceQuestion(config) {
 
             inputs.forEach(input => {
                 input.checked = false;
-                input.setAttribute('aria-checked', 'false');
             });
 
             choiceItems.forEach(item => {
-                item.setAttribute('aria-selected', 'false');
                 item.classList.remove('selected');
             });
 
@@ -317,7 +315,7 @@ export function createMultipleChoiceQuestion(config) {
                 input.checked = responseArray.includes(input.value);
             });
 
-            updateAriaStates(_container);
+            updateSelectedStates(_container);
         },
 
         getResponse: () => {
@@ -344,35 +342,28 @@ export function createMultipleChoiceQuestion(config) {
 }
 
 /**
- * Updates ARIA states for all choice items based on input checked state
+ * Mirrors each input's checked state onto its choice item. The native inputs
+ * already expose the state to assistive technology.
  */
-function updateAriaStates(container) {
+function updateSelectedStates(container) {
     const choiceItems = container.querySelectorAll('.radio-option, .checkbox-option');
 
     choiceItems.forEach(item => {
         const input = item.querySelector('input');
         if (!input) return;
 
-        const isSelected = input.checked;
-        item.setAttribute('aria-selected', isSelected.toString());
-
-        if (isSelected) {
-            item.classList.add('selected');
-        } else {
-            item.classList.remove('selected');
-        }
+        item.classList.toggle('selected', input.checked);
     });
 }
 
 /**
- * Sets up accessibility features including ARIA state management and keyboard navigation
+ * Keeps the selected styling in sync and adds Enter/Space selection
  */
 function setupAccessibility(container, questionObj) {
     const inputs = container.querySelectorAll('input[type="radio"], input[type="checkbox"]');
 
     inputs.forEach(input => {
-        // Update ARIA states on change
-        input.addEventListener('change', () => updateAriaStates(container));
+        input.addEventListener('change', () => updateSelectedStates(container));
 
         // Enhanced keyboard support
         input.addEventListener('keydown', (e) => {
@@ -383,13 +374,11 @@ function setupAccessibility(container, questionObj) {
                 } else {
                     input.checked = true;
                 }
-                updateAriaStates(container);
-                input.dispatchEvent(new Event('change'));
+                input.dispatchEvent(new Event('change', { bubbles: true }));
             }
         });
     });
 
-    // Initialize ARIA states
-    updateAriaStates(container);
+    updateSelectedStates(container);
 }
 

@@ -120,9 +120,11 @@ export function init(root, options = {}) {
     // Setup ARIA attributes
     trigger.setAttribute('aria-haspopup', 'listbox');
     trigger.setAttribute('aria-expanded', 'false');
+    menu.setAttribute('role', 'listbox');
 
     items.forEach((item) => {
         item.setAttribute('role', 'option');
+        item.setAttribute('aria-selected', String(item.classList.contains('selected')));
         item.setAttribute('tabindex', '0');
     });
 
@@ -147,15 +149,15 @@ export function init(root, options = {}) {
         }
     };
 
-    // Keyboard navigation for the menu
+    // Keyboard navigation for the trigger and menu
     const handleKeydown = (event) => handleDropdownKeyboard(dropdownId, event);
     dropdown.addEventListener('click', handleClick);
-    menu.addEventListener('keydown', handleKeydown);
+    dropdown.addEventListener('keydown', handleKeydown);
 
     return {
         destroy: () => {
             dropdown.removeEventListener('click', handleClick);
-            menu.removeEventListener('keydown', handleKeydown);
+            dropdown.removeEventListener('keydown', handleKeydown);
             dropdowns.delete(dropdownId);
         }
     };
@@ -205,8 +207,10 @@ function selectDropdownItem(dropdownId, index) {
   const { items, trigger, config } = entry;
   const selected = items[index];
 
-  items.forEach(item => item.classList.remove('selected'));
-  selected.classList.add('selected');
+  items.forEach(item => {
+    item.classList.toggle('selected', item === selected);
+    item.setAttribute('aria-selected', String(item === selected));
+  });
 
   const triggerText = trigger.querySelector('.dropdown-text') || trigger;
   triggerText.textContent = selected.textContent;
@@ -234,8 +238,23 @@ function handleDropdownKeyboard(dropdownId, event) {
   const entry = dropdowns.get(dropdownId);
   if (!entry) return;
 
-  const { items, trigger } = entry;
+  const { items, trigger, menu } = entry;
   const currentIndex = Array.from(items).indexOf(document.activeElement);
+  const isOpen = menu.classList.contains('active');
+
+  // Enter and Space on the trigger are native button clicks; the arrow keys
+  // open the menu and move into it, as in a native select.
+  if (trigger.contains(document.activeElement)) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      openDropdown(dropdownId);
+      (menu.querySelector('.dropdown-item.selected') || items[0])?.focus();
+    } else if (event.key === 'Escape' && isOpen) {
+      event.preventDefault();
+      closeDropdown(dropdownId);
+    }
+    return;
+  }
 
   switch (event.key) {
     case 'ArrowDown':

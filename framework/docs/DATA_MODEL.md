@@ -142,7 +142,9 @@ Engagement tracking for navigation gating. Managed by [engagement-manager.js](..
       lightboxesTotal: number,
       timelineEventsViewed: string[],
       timelineEventsTotal: number,
-      interactionsCompleted: { [interactionId: string]: { completed: boolean, correct: boolean } },
+      interactionsCompleted: { [interactionId: string]: { completed: boolean, correct: boolean } }, // Never goes back to false
+      interactionsTotal: number,    // Interactions on the slide, for allInteractionsComplete
+      activeTab: string | null,     // Last open tab, restored on revisit
       scrollDepth: number,          // 0-100
       audioComplete: boolean,       // Slide-level audio
       standaloneAudioComplete: string[],
@@ -165,7 +167,7 @@ Learner responses for standalone interactions (outside assessments). Managed by 
 {
   [interactionId: string]: {
     response: any,       // Format depends on interaction type
-    submitted: boolean   // Whether the learner has submitted (clicked Check)
+    submitted: boolean   // Whether this response was checked; editing it sets false, Reset removes the entry
   }
 }
 ```

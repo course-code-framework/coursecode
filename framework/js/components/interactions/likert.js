@@ -7,7 +7,8 @@ import {
     clearFeedback,
     normalizeInitialResponse,
     validateContainer,
-    registerCoreInteraction
+    registerCoreInteraction,
+    parseResponse
 } from './interaction-base.js';
 
 // Metadata for likert interaction type
@@ -27,15 +28,15 @@ export const metadata = {
     },
     formatCorrectAnswer: (question, correctAnswer) => {
         // For surveys, there might be no correct answer
-        if (!correctAnswer || Object.keys(correctAnswer).length === 0) {
+        const answers = parseResponse(correctAnswer || null, 'object') || {};
+        if (Object.keys(answers).length === 0) {
             return '<p class="correct-item">No correct answer (Survey)</p>';
         }
         let html = '<ul class="list-disc pl-4 m-0">';
-        const answers = typeof correctAnswer === 'string' ? JSON.parse(correctAnswer) : correctAnswer;
 
         Object.entries(answers).forEach(([qId, val]) => {
             const q = question.questions.find(q => q.id === qId);
-            const s = question.scale.find(s => s.value === val);
+            const s = question.scale.find(s => String(s.value) === String(val));
             if (q && s) {
                 html += `<li class="correct-item">${q.text}: <strong>${s.text}</strong></li>`;
             }
@@ -45,11 +46,11 @@ export const metadata = {
     },
     formatUserResponse: (question, response) => {
         let html = '<ul class="list-disc pl-4 m-0">';
-        const answers = typeof response === 'string' ? JSON.parse(response) : response;
+        const answers = parseResponse(response || null, 'object') || {};
 
         Object.entries(answers).forEach(([qId, val]) => {
             const q = question.questions.find(q => q.id === qId);
-            const s = question.scale.find(s => s.value === val);
+            const s = question.scale.find(s => String(s.value) === String(val));
             if (q) {
                 html += `<li class="response-item">${q.text}: <strong>${s ? s.text : val}</strong></li>`;
             }
@@ -218,7 +219,13 @@ export function createLikertQuestion(config) {
             if (_clickHandler && _clickHandlerContainer) {
                 _clickHandlerContainer.removeEventListener('click', _clickHandler);
             }
-            _clickHandler = createInteractionEventHandler(questionObj, config);
+            _clickHandler = createInteractionEventHandler(questionObj, {
+                ...config,
+                // An LMS likert record holds one value. Questions with several
+                // statements are recorded as 'other', which keeps every answer.
+                scormType: questions.length === 1 ? 'likert' : 'other',
+                correctPattern: correctAnswers
+            });
             _clickHandlerContainer = container;
             container.addEventListener('click', _clickHandler);
         },
@@ -250,6 +257,7 @@ export function createLikertQuestion(config) {
 
             // If correctAnswers provided, grade it
             if (correctAnswers) {
+                const gradedCount = Object.keys(correctAnswers).length;
                 let correctCount = 0;
                 Object.entries(correctAnswers).forEach(([qId, correctVal]) => {
                     if (responses[qId] === undefined || String(responses[qId]) !== String(correctVal)) {
@@ -258,7 +266,8 @@ export function createLikertQuestion(config) {
                         correctCount++;
                     }
                 });
-                score = totalQuestions > 0 ? correctCount / totalQuestions : 0;
+                // Statements without a correct answer aren't graded
+                score = gradedCount > 0 ? correctCount / gradedCount : 1;
             } else {
                 // Survey mode: always correct if answered (or just 'completed')
                 isCorrect = true;
@@ -277,6 +286,10 @@ export function createLikertQuestion(config) {
         checkAnswer: () => {
             // Gather responses from DOM
             const responses = questionObj.getResponse();
+            if (Object.keys(responses).length === 0) {
+                displayFeedback(_container, id, 'Please select an answer.', 'error');
+                return null;
+            }
             const evaluation = questionObj.evaluate(responses);
 
             const feedbackMsg = evaluation.correct

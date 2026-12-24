@@ -49,6 +49,7 @@ import engagementManager from '../../engagement/engagement-manager.js';
 import * as NavigationState from '../../navigation/NavigationState.js';
 import { eventBus } from '../../core/event-bus.js';
 import { logger } from '../../utilities/logger.js';
+import { isFromNestedControl } from '../../utilities/utilities.js';
 
 /**
  * Initializes an interactive timeline component.
@@ -82,8 +83,13 @@ export function init(root, options = {}) {
     }
 
     // Track which events have been viewed
-    const viewedEvents = new Set();
-    let lastViewedIndex = -1;
+    // (restored on revisit, so sequential timelines don't lock again)
+    const previouslyViewed = currentSlideId
+        ? engagementManager.getSlideState(currentSlideId)?.tracked?.timelineEventsViewed || []
+        : [];
+    const viewedEvents = new Set(
+        events.map(ev => ev.dataset.eventId).filter(eventId => previouslyViewed.includes(eventId))
+    );
 
     /**
      * Expands a timeline event to show its details.
@@ -122,7 +128,6 @@ export function init(root, options = {}) {
             // Track view
             if (!viewedEvents.has(eventId)) {
                 viewedEvents.add(eventId);
-                lastViewedIndex = Math.max(lastViewedIndex, eventIndex);
 
                 // Track in engagement manager
                 if (currentSlideId && eventId) {
@@ -183,7 +188,7 @@ export function init(root, options = {}) {
      */
     function handleClick(e) {
         const event = e.target.closest('.timeline-event');
-        if (event && events.includes(event)) {
+        if (event && events.includes(event) && !isFromNestedControl(e, event)) {
             e.preventDefault();
             expandEvent(event);
         }
@@ -194,7 +199,7 @@ export function init(root, options = {}) {
      */
     function handleKeydown(e) {
         const event = e.target.closest('.timeline-event');
-        if (!event || !events.includes(event)) return;
+        if (!event || !events.includes(event) || isFromNestedControl(e, event)) return;
 
         const currentIndex = events.indexOf(event);
         let targetIndex = null;
@@ -224,6 +229,7 @@ export function init(root, options = {}) {
         if (targetIndex !== null && targetIndex !== currentIndex) {
             e.preventDefault();
             const targetEvent = events[targetIndex];
+            events.forEach(ev => ev.setAttribute('tabindex', ev === targetEvent ? '0' : '-1'));
             targetEvent.focus();
         }
     }

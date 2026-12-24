@@ -85,7 +85,8 @@ export function validateAgainstSchema(config, interactionSchema, baseProps = nul
     }
 
     if (errors.length > 0) {
-        throw new Error(`Invalid ${type} configuration:\n  - ${errors.join('\n  - ')}`);
+        const label = [interactionSchema.type || 'interaction', config.id && `"${config.id}"`].filter(Boolean).join(' ');
+        throw new Error(`Invalid ${label} configuration:\n  - ${errors.join('\n  - ')}`);
     }
 
     return true;
@@ -103,6 +104,8 @@ const RESPONSES_DOMAIN = 'interactionResponses';
  * @param {boolean} submitted - Whether the interaction has been submitted (Check Answer clicked)
  */
 export function saveInteractionState(id, response, submitted = false) {
+    cancelPendingSave(id);
+
     // Silently skip if stateManager not initialized (static validation, early creation)
     if (!stateManager.isInitialized) {
         return;
@@ -134,6 +137,28 @@ export function getInteractionState(id) {
     } catch (error) {
         logger.warn(`[interaction-base] Failed to get interaction state for "${id}":`, error.message);
         return null;
+    }
+}
+
+/**
+ * Forgets the saved response for an interaction, so a question the learner
+ * reset comes back blank on the next visit. Engagement progress is tracked
+ * separately and is not affected.
+ * @param {string} id - The interaction ID
+ */
+export function clearInteractionState(id) {
+    cancelPendingSave(id);
+
+    if (!stateManager.isInitialized) {
+        return;
+    }
+    try {
+        const state = stateManager.getDomainState(RESPONSES_DOMAIN);
+        if (!state || !(id in state)) return;
+        delete state[id];
+        stateManager.setDomainState(RESPONSES_DOMAIN, state, { source: 'interaction-base' });
+    } catch (error) {
+        logger.warn(`[interaction-base] Failed to clear interaction state for "${id}":`, error.message);
     }
 }
 
@@ -180,27 +205,14 @@ export function createInteractionEventHandler(questionObj, config, customHandler
                 const evaluation = questionObj.checkAnswer();
                 if (!evaluation) return; // checkAnswer handles error display
 
-                // NEW: Track for engagement
-                const currentSlideId = NavigationState.getCurrentSlideId();
-                if (currentSlideId) {
-                    engagementManager.trackInteraction(
-                        currentSlideId,
-                        config.id,
-                        true, // completed
-                        evaluation.correct
-                    );
-                }
-
-                // Only record to InteractionManager if NOT in controlled mode
-                if (!config.controlled) {
-                    recordInteractionResult(config, evaluation);
-                }
-
-                dispatchInteractionChecked(event.currentTarget, evaluation);
+                completeInteraction(config, evaluation, event.currentTarget);
                 break;
 
             case 'reset':
                 questionObj.reset();
+                if (!config.controlled) {
+                    clearInteractionState(config.id);
+                }
                 break;
 
             case 'show-hint':
@@ -217,6 +229,32 @@ export function createInteractionEventHandler(questionObj, config, customHandler
                 break;
         }
     };
+}
+
+/**
+ * Finishes a checked interaction: counts it for engagement, records it with the
+ * LMS (practice only) and emits `interaction-checked`. Every path that checks an
+ * answer on the learner's behalf must go through here, not just the button.
+ * @param {object} config - Interaction config, with scormType and correctPattern
+ * @param {object} evaluation - Result of checkAnswer()
+ * @param {Element} target - Element to dispatch `interaction-checked` from
+ */
+export function completeInteraction(config, evaluation, target) {
+    const currentSlideId = NavigationState.getCurrentSlideId();
+    if (currentSlideId) {
+        engagementManager.trackInteraction(
+            currentSlideId,
+            config.id,
+            true, // completed
+            evaluation.correct
+        );
+    }
+
+    if (!config.controlled) {
+        recordInteractionResult(config, evaluation);
+    }
+
+    dispatchInteractionChecked(target, evaluation);
 }
 
 /**
@@ -479,6 +517,46 @@ const RESPONSE_SAVE_DEBOUNCE_MS = 300;
 // Track debounce timers per interaction ID
 const _responseDebounceTimers = new Map();
 
+// Fired from the interaction element when a response changes without a native
+// change/input event (drag, reorder, click-to-match, click-to-select).
+const RESPONSE_CHANGE_EVENT = 'interaction-response-change';
+
+/**
+ * Announces that the learner changed their response, so it is auto-saved.
+ * Interactions built from native form controls don't need this: their change
+ * and input events are picked up directly.
+ * @param {Element} container - The container the interaction was rendered into
+ */
+export function notifyResponseChange(container) {
+    container?.querySelector('[data-interaction-id]')
+        ?.dispatchEvent(new CustomEvent(RESPONSE_CHANGE_EVENT, { bubbles: true }));
+}
+
+/**
+ * Cancels a scheduled auto-save, so it can't overwrite a newer explicit save.
+ * @private
+ */
+function cancelPendingSave(id) {
+    clearTimeout(_responseDebounceTimers.get(id));
+    _responseDebounceTimers.delete(id);
+}
+
+/**
+ * Whether two responses are the same answer. Responses are stored either raw or
+ * as the JSON string from evaluate(), so compare their serialized forms.
+ * @private
+ */
+function isSameResponse(a, b) {
+    const serialize = (value) => typeof value === 'string' ? value : JSON.stringify(value);
+    return serialize(a) === serialize(b);
+}
+
+/** @private */
+function isEmptyResponse(response) {
+    return response === null || response === undefined || response === '' ||
+        (typeof response === 'object' && Object.keys(response).length === 0);
+}
+
 /**
  * Registers an uncontrolled interaction with the InteractionRegistry.
  * This is the single registration point for all standalone interactions.
@@ -550,42 +628,44 @@ export function registerCoreInteraction(config, questionObj) {
  * @param {object} questionObj - The live interaction instance
  */
 function _setupResponseAutoSave(id, questionObj) {
-    const container = document.querySelector(`[data-interaction-id="${id}"]`);
-    if (!container) {
+    const element = document.querySelector(`[data-interaction-id="${escapeCssSelector(id)}"]`);
+    if (!element) {
         // Container not found - this is expected for controlled interactions (assessments)
         // which manage their own state, or during static validation
         return;
     }
 
-    // Debounced save function
-    const debouncedSave = () => {
-        // Clear any existing timer
-        if (_responseDebounceTimers.has(id)) {
-            clearTimeout(_responseDebounceTimers.get(id));
-        }
+    const save = () => {
+        _responseDebounceTimers.delete(id);
+        try {
+            if (typeof questionObj.getResponse !== 'function') return;
 
-        // Set new timer
-        const timer = setTimeout(() => {
-            try {
-                if (typeof questionObj.getResponse === 'function') {
-                    const response = questionObj.getResponse();
-                    if (response !== null && response !== undefined) {
-                        // Get current state to preserve submitted flag
-                        const currentState = getInteractionState(id);
-                        const submitted = currentState?.submitted || false;
-                        saveInteractionState(id, response, submitted);
-                    }
-                }
-            } catch (error) {
-                logger.warn(`[interaction-base] Auto-save failed for "${id}":`, error.message);
+            const response = questionObj.getResponse();
+            if (isEmptyResponse(response)) {
+                clearInteractionState(id);
+                return;
             }
-            _responseDebounceTimers.delete(id);
-        }, RESPONSE_SAVE_DEBOUNCE_MS);
 
-        _responseDebounceTimers.set(id, timer);
+            // Changing a checked answer makes it a new, unchecked one. Text inputs
+            // also fire `change` on blur after a check, with the same answer.
+            const saved = getInteractionState(id);
+            const submitted = Boolean(saved?.submitted) && isSameResponse(saved.response, response);
+            saveInteractionState(id, response, submitted);
+        } catch (error) {
+            logger.warn(`[interaction-base] Auto-save failed for "${id}":`, error.message);
+        }
     };
 
-    // Listen for both change (radios, checkboxes, selects) and input (text fields)
-    container.addEventListener('change', debouncedSave);
-    container.addEventListener('input', debouncedSave);
+    const debouncedSave = (event) => {
+        if (event.target.closest?.('[data-interaction-id]')?.dataset.interactionId !== id) return;
+        clearTimeout(_responseDebounceTimers.get(id));
+        _responseDebounceTimers.set(id, setTimeout(save, RESPONSE_SAVE_DEBOUNCE_MS));
+    };
+
+    // Listen on the author's container: some interactions replace their own
+    // element when they re-render, which would drop listeners attached to it.
+    const container = element.parentElement || element;
+    ['change', 'input', RESPONSE_CHANGE_EVENT].forEach(type => {
+        container.addEventListener(type, debouncedSave);
+    });
 }

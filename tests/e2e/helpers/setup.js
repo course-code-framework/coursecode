@@ -35,7 +35,9 @@ export async function loadCourse(browser) {
     if (!browser) throw new Error('Browser not available');
 
     const page = await browser.newPage();
-    await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    // ?headless keeps the project dashboard from covering the course: the template
+    // has no outline, so the preview would otherwise open on it and hide the frame.
+    await page.goto(`${URL}/?headless`, { waitUntil: 'domcontentloaded', timeout: 15000 });
 
     const { waitForReady } = await import('./automation.js');
     const frame = await waitForReady(page);

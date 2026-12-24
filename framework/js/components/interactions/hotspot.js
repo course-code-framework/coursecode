@@ -6,8 +6,10 @@ import {
   clearFeedback,
   validateContainer,
   parseResponse,
-  registerCoreInteraction
+  registerCoreInteraction,
+  notifyResponseChange
 } from './interaction-base.js';
+import { toAttributeText } from '../../utilities/utilities.js';
 import { logger } from '../../utilities/logger.js';
 import { resolveCourseAssetUrl } from '../../utilities/portable-assets.js';
 
@@ -111,7 +113,7 @@ export const metadata = {
     const byId = new Map(normalizedHotspots.map(spot => [spot.id, spot]));
     const validIds = new Set(byId.keys());
     const providedCorrectIds = sanitizeSelection(correctAnswer, validIds);
-    const resolvedSpots = (providedCorrectIds.length ? providedCorrectIds : normalizedHotspots.filter(h => h.correct))
+    const resolvedSpots = (providedCorrectIds.length ? providedCorrectIds : normalizedHotspots.filter(h => h.correct).map(h => h.id))
       .map(id => byId.get(id))
       .filter(Boolean);
 
@@ -262,9 +264,9 @@ export function createHotspotQuestion(config) {
             data-default-border-style="${spot.borderStyle || 'solid'}"
             data-selected-border-style="${spot.selectedBorderStyle || spot.borderStyle || 'solid'}"
             data-hover="false"
-            aria-label="${spot.label}"
+            aria-label="${toAttributeText(spot.label)}"
             aria-checked="${isSelected}"
-            title="${spot.label}"
+            title="${toAttributeText(spot.label)}"
             style="${inlineStyles.join('; ')}"
             data-testid="${id}-hotspot-${spot.id}"
           >
@@ -281,7 +283,7 @@ export function createHotspotQuestion(config) {
             <div class="image-container relative">
               <img
                 src="${resolveCourseAssetUrl(image.src)}"
-                alt="${image.alt || ''}"
+                alt="${toAttributeText(image.alt)}"
                 class="w-full h-auto"
                 id="${id}_image"
               />
@@ -446,6 +448,7 @@ function setupHotspotInteraction(container, questionObj, { controlled, validSpot
     if (spotConfig) {
       applyVisualState(spot, spotConfig, { selected: !isSelected, hover: spot.dataset.hover === 'true' });
     }
+    notifyResponseChange(container);
 
     // Show per-hotspot feedback if configured
     const feedbackConfig = spotConfig?.feedback;
@@ -483,7 +486,9 @@ function setupHotspotInteraction(container, questionObj, { controlled, validSpot
   if (!controlled) {
     container.addEventListener('click', createInteractionEventHandler(questionObj, {
       id: questionObj.id,
+      prompt: questionObj.prompt,
       scormType: 'other',
+      correctPattern: JSON.stringify(questionObj.getCorrectAnswer()),
       controlled
     }));
   }

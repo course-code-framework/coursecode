@@ -12,7 +12,7 @@ import stateManager from '../state/index.js';
 import { createAssessmentState } from './AssessmentState.js';
 import { createAssessmentUI } from './AssessmentUI.js';
 import { createAssessmentActions } from './AssessmentActions.js';
-import { buildResultsActionButton } from './assessment-results.js';
+import { buildResultsActionButton, resolvePassingScore } from './assessment-results.js';
 import { shuffleArray } from '../utilities/utilities.js';
 import * as AppUI from '../app/AppUI.js';
 import { getVisitedSlides } from '../navigation/NavigationState.js';
@@ -488,7 +488,16 @@ export function createAssessmentInstance(config) {
 
         // Initialize UI and Actions with immutable references
         // If questions need to change (retake with randomization), slide creates new assessment instance
-        const assessmentUIWithQuestions = createAssessmentUI(finalConfig, assessmentState, questionInstances);
+        // The UI shows the pass mark that will actually be applied: an LMS mastery
+        // score (cmi5) overrides the authored one.
+        const uiConfig = {
+            ...finalConfig,
+            settings: {
+                ...finalConfig.settings,
+                passingScore: resolvePassingScore(finalConfig.settings, stateManager.getLaunchData())
+            }
+        };
+        const assessmentUIWithQuestions = createAssessmentUI(uiConfig, assessmentState, questionInstances);
         viewManager = assessmentUIWithQuestions.initialize(targetContainer);
         assessmentActions = createAssessmentActions(
             assessmentState,

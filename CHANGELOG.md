@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Preview config panel:** Theme Colors edits `--brand-*` on `:root` in `theme.css` (an existing `--palette-*` line on `:root` is updated in place), adds Charcoal, and reads and edits the file with a CSS parser, so commented-out examples and dark blocks are no longer picked up or changed.
 
 ### Changed
+- **Editing or resetting a checked practice answer:** Changing an answer after Check Answer makes it unchecked again: on the next visit it's restored without feedback, instead of being graded as if it had been submitted. Reset clears the saved answer, so the question comes back blank. Engagement progress isn't affected.
+- **Practice after a correct answer:** An interaction the learner has answered correctly stays correct for engagement. Before, trying it again and getting it wrong could lock a slide with `requireCorrect` again.
+- **Lint for framework development:** ESLint now reports undefined variables (`no-undef`).
 - **Hero height:** The default hero minimum is now `clamp(16rem, 45vh, 30rem)` instead of `60vh` (`clamp(20rem, 55vh, 36rem)` instead of `70vh` for split heroes). Taller content still grows the hero.
 - **Step numbers:** Step numbers use a secondary-only gradient (`--gradient-secondary`) with `--color-on-secondary` text, so the number stays readable across the whole circle. Before, white text sat on a primary-to-secondary gradient.
 - **Palette inputs:** `--palette-*` tokens are now resolved by the framework from the `--brand-*` inputs. A `:root { --palette-blue: ... }` in `theme.css` keeps working: the build treats it as `--brand-blue`, so it now also gets a derived dark-mode color instead of the framework's generic one. Read `var(--palette-*)` in custom CSS as before. CSS injected at runtime (for example a slide `<style>` tag) is not mapped, so set brand colors in `theme.css`.
@@ -30,6 +33,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Article header theming:** `--header-bg` and `--header-text` set in `theme.css` `:root` now apply to the article layout's header in light mode (dark mode: see Dark mode header). Before, the layout replaced them on the header element. Defaults are unchanged in every layout. `data-header-style="solid"` and `"dark"` now take effect in the article layout as well.
 - **Dark mode contrast on secondary fills:** Drag items, sequence items, and secondary buttons no longer render light text on the orange secondary color in dark mode.
 - Dark mode no longer uses a course's light-mode surface, text, or header colors from `:root` (for example a cream `--bg-page`); brand colors get a derived dark counterpart instead (see Added). The checkbox example includes the visible box.
+- **Assessments could reveal numeric answers:** Pressing Enter in a numeric question showed the expected answer during an assessment, and the input's `min`/`max` attributes exposed the accepted range. Enter now does nothing in an assessment. In practice it works like Check Answer, so the result also counts for engagement and is sent to the LMS (before, it wasn't).
+- **Unchecked answers are kept:** Matching, drag-and-drop, sequencing, and hotspot answers, and multiple-choice answers chosen with Enter or Space, are now restored when the learner leaves the slide before checking, like other question types.
+- **`allInteractionsComplete`:** Finished slides no longer lock again, and unfinished ones no longer unlock, depending on how many interactions the current slide has.
+- **LMS records:** Sequencing questions are reported as `sequencing`, and likert questions with one statement as `likert`, with their correct answer; both were reported as `other` without one. Likert questions with several statements stay `other`, which keeps every answer. Hotspot records include the prompt and correct regions, inline fill-in records include their sentence, and auto-checked true/false questions are now recorded and emit `interaction-checked`.
+- **Matching:** Check Answer and Reset work with the keyboard. Questions where items share a match text, or where a match contains HTML or entities, can be answered correctly. A new match made just after a wrong check is no longer removed. `feedbackMode: 'immediate'` questions now complete, so they count for engagement and are sent to the LMS. Screen readers hear which items are paired.
+- **Fill-in:** An empty blank is no longer accepted as a typo of a short answer. Answers containing quotes, HTML, or `$` are restored as typed.
+- **Numeric:** Values exactly on the tolerance are accepted (1.1 for 1 ± 0.1). Units are separated from the number in feedback ("4 items").
+- **True/false:** With `autoCheck`, choosing the other answer within two seconds of a wrong one no longer clears it. The wrong option doesn't stay marked after a new check.
+- **Likert:** Check Answer with nothing selected asks for an answer instead of thanking the learner and counting as complete. The score only counts statements that have a correct answer.
+- **Drag-and-drop:** The remove button on a placed card works with Enter and Space.
+- **Assessment results and review:** Results list the correct order for sequencing, the zone of each drag-and-drop item, one-sided numeric ranges, and likert labels when scale values are numbers. The review list no longer breaks when a prompt contains HTML, and shows the sentence for inline fill-in questions. The intro screen shows the passing score set by the LMS (cmi5 mastery score) when there is one.
+- **Tabs:** The last open tab is restored on required slides when the learner returns.
+- **Timeline and flip cards:** Links, buttons, and fields inside a timeline event or flip card work instead of toggling it. Sequential timelines keep viewed events unlocked on revisit.
+- **Keyboard and screen readers:** Dropdowns open with the arrow keys, close with Escape from the trigger, and expose the selected item. Off-screen carousel slides are out of the Tab order. Focus stays inside modals opened with `hideCloseButton`. Sequencing announces an item's new position after a keyboard move.
+- **Interaction configuration errors** name the interaction and the invalid property instead of failing with "type is not defined".
+- **Cloudflare channel relay example:** `cloudflare-channel-relay.js` failed on every listener connection. If you deployed it, deploy the updated file.
+- **Preview content panel** can be resized again.
 
 ## [0.4.6] - 2026-12-02
 

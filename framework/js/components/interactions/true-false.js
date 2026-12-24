@@ -7,10 +7,10 @@ import {
     clearFeedback,
     normalizeInitialResponse,
     validateContainer,
-    registerCoreInteraction
+    registerCoreInteraction,
+    completeInteraction,
+    clearInteractionState
 } from './interaction-base.js';
-import engagementManager from '../../engagement/engagement-manager.js';
-import * as NavigationState from '../../navigation/NavigationState.js';
 
 // Metadata for true-false interaction type
 export const metadata = {
@@ -59,6 +59,14 @@ export function createTrueFalseQuestion(config) {
     const { id, prompt, correctAnswer, controlled = false, autoCheck = false, feedback = {} } = config;
 
     let _container = null;
+    // Pending auto-reset after a wrong autoCheck answer
+    let _autoResetTimer = null;
+
+    const recordConfig = {
+        ...config,
+        scormType: 'true-false',
+        correctPattern: correctAnswer.toString()
+    };
 
     const questionObj = {
         id,
@@ -68,7 +76,7 @@ export function createTrueFalseQuestion(config) {
             validateContainer(container, id);
             _container = container;
 
-            const initialValue = normalizeInitialResponse(initialResponse);
+            const initialValue = String(normalizeInitialResponse(initialResponse) ?? '');
 
             const html = `
                 <div class="interaction true-false" data-interaction-id="${id}">
@@ -94,11 +102,7 @@ export function createTrueFalseQuestion(config) {
 
             // Attach event handler only in uncontrolled mode
             if (!controlled) {
-                container.addEventListener('click', createInteractionEventHandler(questionObj, {
-                    ...config,
-                    scormType: 'true-false',
-                    correctPattern: correctAnswer.toString()
-                }));
+                container.addEventListener('click', createInteractionEventHandler(questionObj, recordConfig));
             }
 
             // Auto-check on radio selection if enabled
@@ -106,25 +110,19 @@ export function createTrueFalseQuestion(config) {
                 const radios = container.querySelectorAll(`input[name="${id}_choice"]`);
                 radios.forEach(radio => {
                     radio.addEventListener('change', () => {
+                        // A new choice replaces the one waiting to be reset
+                        clearTimeout(_autoResetTimer);
+
                         const evaluation = questionObj.checkAnswer();
+                        if (!evaluation) return;
 
-                        // Track engagement when autoCheck triggers evaluation
-                        if (evaluation) {
-                            const currentSlideId = NavigationState.getCurrentSlideId();
-                            if (currentSlideId) {
-                                engagementManager.trackInteraction(
-                                    currentSlideId,
-                                    id,
-                                    true, // completed
-                                    evaluation.correct
-                                );
-                            }
-                        }
+                        completeInteraction(recordConfig, evaluation, radio);
 
-                        if (evaluation && !evaluation.correct) {
+                        if (!evaluation.correct) {
                             // Flash incorrect feedback, then reset after 2 seconds
-                            setTimeout(() => {
+                            _autoResetTimer = setTimeout(() => {
                                 questionObj.reset();
+                                clearInteractionState(id);
                             }, 2000);
                         }
                         // Correct answers stay green (don't reset)
@@ -143,7 +141,7 @@ export function createTrueFalseQuestion(config) {
                 };
             }
 
-            const correct = response === correctAnswer.toString();
+            const correct = String(response) === correctAnswer.toString();
             return {
                 score: correct ? 1 : 0,
                 correct,
@@ -164,6 +162,11 @@ export function createTrueFalseQuestion(config) {
             const response = selected.value;
             const evaluation = questionObj.evaluate(response);
 
+            // Drop the mark from a previously checked option
+            _container.querySelectorAll('.true-false-options label').forEach(label => {
+                label.classList.remove('answer-correct', 'answer-incorrect');
+            });
+
             // Get the selected label for visual feedback
             const selectedLabel = selected.closest('label');
 
@@ -172,14 +175,12 @@ export function createTrueFalseQuestion(config) {
                 displayFeedback(_container, id, message, 'correct');
                 if (selectedLabel) {
                     selectedLabel.classList.add('answer-correct');
-                    selectedLabel.classList.remove('answer-incorrect');
                 }
             } else {
                 const message = feedback.incorrect || `Incorrect. The correct answer is ${correctAnswer}.`;
                 displayFeedback(_container, id, message, 'incorrect');
                 if (selectedLabel) {
                     selectedLabel.classList.add('answer-incorrect');
-                    selectedLabel.classList.remove('answer-correct');
                 }
             }
 
@@ -188,6 +189,7 @@ export function createTrueFalseQuestion(config) {
 
         reset: () => {
             validateContainer(_container, id);
+            clearTimeout(_autoResetTimer);
 
             const radios = _container.querySelectorAll(`input[name="${id}_choice"]`);
             const labels = _container.querySelectorAll('.true-false-options label');

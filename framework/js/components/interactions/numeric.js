@@ -8,7 +8,26 @@ import {
     validateContainer,
     registerCoreInteraction
 } from './interaction-base.js';
-import { escapeHTML } from '../../utilities/utilities.js';
+import { escapeHTML, toAttributeText } from '../../utilities/utilities.js';
+
+/**
+ * Appends units to a value: "20 km", but "20%" and "20°C".
+ */
+function withUnits(value, units = '') {
+    if (!units) return `${value}`;
+    return /^[\s%°]/.test(units) ? `${value}${units}` : `${value} ${units}`;
+}
+
+/**
+ * Describes the accepted answer in words, e.g. "between 10 and 20 km".
+ */
+function describeRange({ exact, min, max }, units = '') {
+    if (exact !== undefined) return withUnits(exact, units);
+    if (min !== undefined && max !== undefined) return `between ${min} and ${withUnits(max, units)}`;
+    if (min !== undefined) return `at least ${withUnits(min, units)}`;
+    if (max !== undefined) return `at most ${withUnits(max, units)}`;
+    return '';
+}
 
 // Metadata for numeric interaction type
 export const metadata = {
@@ -22,11 +41,7 @@ export const metadata = {
     formatCorrectAnswer: (question, correctAnswer) => {
         let html = '';
         if (question.correctRange) {
-            if (question.correctRange.exact !== undefined) {
-                html += `<p class="correct-item">${question.correctRange.exact}</p>`;
-            } else if (question.correctRange.min !== undefined && question.correctRange.max !== undefined) {
-                html += `<p class="correct-item">${question.correctRange.min} - ${question.correctRange.max}</p>`;
-            }
+            html += `<p class="correct-item">${describeRange(question.correctRange, question.units)}</p>`;
         } else {
             html += `<p class="correct-item">${correctAnswer}</p>`;
         }
@@ -72,7 +87,7 @@ export const schema = {
             description: 'Display units (e.g., "km", "%")'
         }
     },
-    notes: 'correctRange requires either "exact" or both "min" and "max"'
+    notes: 'correctRange requires "exact", or at least one of "min" and "max"'
 };
 
 export function createNumericQuestion(config) {
@@ -106,12 +121,10 @@ export function createNumericQuestion(config) {
                                     id="${id}_input"
                                     name="${id}_input"
                                     step="any"
-                                    value="${initialValue}"
-                                    placeholder="${placeholder}"
+                                    value="${escapeHTML(String(initialValue))}"
+                                    placeholder="${toAttributeText(placeholder)}"
                                     aria-describedby="${id}_feedback"
-                                    aria-label="${prompt}"
-                                    ${correctRange.min !== undefined ? `min="${correctRange.min}"` : ''}
-                                    ${correctRange.max !== undefined ? `max="${correctRange.max}"` : ''}
+                                    aria-label="${toAttributeText(prompt)}"
                                     data-testid="${id}-input"
                                 />
                                 ${units ? `<span class="units">${units}</span>` : ''}
@@ -131,7 +144,10 @@ export function createNumericQuestion(config) {
             input.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') {
                     e.preventDefault();
-                    questionObj.checkAnswer();
+                    // Same as pressing Check Answer, so the result is recorded.
+                    // Assessment questions have no such button: Enter must not
+                    // grade them early or reveal the expected answer.
+                    container.querySelector('[data-action="check-answer"]')?.click();
                 }
             });
 
@@ -168,7 +184,9 @@ export function createNumericQuestion(config) {
             let correct = false;
 
             if (correctRange.exact !== undefined) {
-                correct = Math.abs(value - correctRange.exact) <= tolerance;
+                // Allow for binary rounding: 1.1 - 1 is slightly more than 0.1
+                const rounding = Number.EPSILON * 4 * Math.max(1, Math.abs(value), Math.abs(correctRange.exact));
+                correct = Math.abs(value - correctRange.exact) <= tolerance + rounding;
             } else if (correctRange.min !== undefined && correctRange.max !== undefined) {
                 correct = value >= correctRange.min && value <= correctRange.max;
             } else if (correctRange.min !== undefined) {
@@ -203,19 +221,9 @@ export function createNumericQuestion(config) {
             const evaluation = questionObj.evaluate(response);
 
             if (evaluation.correct) {
-                displayFeedback(_container, id, `Correct! ${evaluation.value}${units}`, 'correct');
+                displayFeedback(_container, id, `Correct! ${withUnits(evaluation.value, units)}`, 'correct');
             } else {
-                let expectedText = '';
-                if (correctRange.exact !== undefined) {
-                    expectedText = `Expected: ${correctRange.exact}${units}`;
-                } else if (correctRange.min !== undefined && correctRange.max !== undefined) {
-                    expectedText = `Expected: between ${correctRange.min} and ${correctRange.max}${units}`;
-                } else if (correctRange.min !== undefined) {
-                    expectedText = `Expected: at least ${correctRange.min}${units}`;
-                } else if (correctRange.max !== undefined) {
-                    expectedText = `Expected: at most ${correctRange.max}${units}`;
-                }
-                displayFeedback(_container, id, `Incorrect. ${expectedText}`, 'incorrect');
+                displayFeedback(_container, id, `Incorrect. Expected: ${describeRange(correctRange, units)}`, 'incorrect');
             }
 
             return evaluation;

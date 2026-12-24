@@ -174,6 +174,9 @@ export function stripDefaultValues(state) {
                     if (val) tracked[key] = val;
                 } else if (typeof defaultVal === 'number') {
                     if (val > 0) tracked[key] = val;
+                } else {
+                    // Default is null: any stored value is meaningful
+                    tracked[key] = val;
                 }
             }
 
