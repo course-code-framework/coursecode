@@ -207,6 +207,7 @@ describe('cmi5 production initialization contract', () => {
         expect(networkFailure.message).not.toContain('secret=value');
     });
 
+
     it('only classifies explicit token-expiry responses as expired sessions', () => {
         expect(classifyCmi5InitializationError({
             message: 'The cmi5 fetch token has expired',

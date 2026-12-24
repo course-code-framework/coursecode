@@ -131,6 +131,7 @@ describe('cmi5', () => {
             verb: expect.objectContaining({ id: 'http://adlnet.gov/expapi/verbs/commented' }),
             object: expect.objectContaining({ id: 'https://example.com/au/comments/course-completion' }),
             result: { response: 'Great course' },
+            timestamp: expect.stringMatching(/Z$/), // An LMS refuses times without a zone (cmi5 9.7)
             context: expect.objectContaining({ registration: 'reg' })
         }));
         expect(state.reportComment).toHaveBeenCalledWith(expect.objectContaining({ text: 'Great course' }));

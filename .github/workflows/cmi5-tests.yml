@@ -1,0 +1,111 @@
+name: cmi5 LMS Tests
+
+# Runs cmi5 packages in ADL's CATAPULT player with a real LRS.
+# See tests/lms/cmi5/README.md.
+on:
+  pull_request:
+    paths:
+      - 'framework/**'
+      - 'lib/build-packaging.js'
+      - 'lib/manifest/**'
+      - 'lib/vite-plugin-content-discovery.js'
+      - 'template/vite.config.js'
+      - 'package-lock.json'
+      - 'tests/lms/cmi5/**'
+      - '.github/workflows/cmi5-tests.yml'
+      - '!framework/docs/**'
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+    inputs:
+      scored_zip_url:
+        description: 'Test this package instead of building courses/scored (URL of a zip)'
+        type: string
+      simple_zip_url:
+        description: 'Test this package instead of building courses/simple (URL of a zip)'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cmi5-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  catapult:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: tests/lms/cmi5/services/docker-compose.yml
+      PLAYER_TAR: /tmp/catapult-player.tar.zst
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Restore the CATAPULT player image
+        id: player-image
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.PLAYER_TAR }}
+          key: catapult-player-${{ hashFiles('tests/lms/cmi5/services/docker-compose.yml') }}
+
+      - name: Build the CATAPULT player image
+        if: steps.player-image.outputs.cache-hit != 'true'
+        run: |
+          docker compose build player
+          docker save "$(docker compose config --images player | grep catapult-player)" | zstd -T0 -o "$PLAYER_TAR"
+
+      - name: Load the CATAPULT player image
+        if: steps.player-image.outputs.cache-hit == 'true'
+        run: zstd -dc "$PLAYER_TAR" | docker load
+
+      - name: Start the services
+        run: |
+          docker compose up --detach --quiet-pull > /tmp/compose-up.log 2>&1 &
+          services=$!
+          npm ci
+          wait "$services" || { cat /tmp/compose-up.log; exit 1; }
+          node tests/lms/cmi5/lib/services.mjs up
+
+      - name: Build the test packages
+        run: node tests/lms/cmi5/lib/build-packages.mjs
+
+      - name: Download packages to test
+        if: inputs.scored_zip_url || inputs.simple_zip_url
+        env:
+          SCORED: ${{ inputs.scored_zip_url }}
+          SIMPLE: ${{ inputs.simple_zip_url }}
+        run: |
+          for course in scored simple; do
+            name="${course^^}"
+            [ -z "${!name}" ] && continue
+            curl --fail --silent --show-error --location --output "/tmp/$course.zip" "${!name}"
+            echo "CMI5_${name}_ZIP=/tmp/$course.zip" >> "$GITHUB_ENV"
+          done
+
+      - name: Run the scenarios
+        run: npm run test:lms:cmi5
+
+      - name: Save the service logs
+        if: failure()
+        run: |
+          mkdir -p tests/lms/cmi5/.artifacts
+          node tests/lms/cmi5/lib/services.mjs logs tests/lms/cmi5/.artifacts/services.log
+
+      - name: Upload screenshots, statements and logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cmi5-tests
+          path: tests/lms/cmi5/.artifacts
+          include-hidden-files: true
+          retention-days: 14
