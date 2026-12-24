@@ -1,5 +1,6 @@
 <?php
 // Prints what ILIAS recorded: --username=x --refid=n
+// ILIAS stores a later visit's interactions and comments before the earlier ones, so they are sorted by time.
 // Rows come straight from the tracking tables; progress is ILIAS's own learning progress.
 require __DIR__ . '/lib.php';
 
@@ -19,7 +20,7 @@ $id = (int) ($node['cmi_node_id'] ?? 0);
 harness_output([
     'node' => $node,
     'interactions' => $rows(
-        'SELECT * FROM cmi_interaction WHERE cmi_node_id = %s ORDER BY cmi_interaction_id',
+        'SELECT * FROM cmi_interaction WHERE cmi_node_id = %s ORDER BY c_timestamp, cmi_interaction_id',
         [$id]
     ),
     'patterns' => array_column($rows(

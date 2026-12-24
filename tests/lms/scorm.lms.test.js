@@ -329,6 +329,7 @@ describe(`${lms.name}, ${lms.format}`, () => {
         const { page, course } = await open(learner, activities.exam);
         await course.goTo('notes');
         await course.type('notes-blank-0', 'Left by link');
+        await sleep(1500); // As in leave()
         await lms.leaveByLink(page);
         const record = await recorded(learner, activities.exam, value => value.totalSeconds > 0);
         expect(record).toMatchObject({ status: STATUS.partial, location: 'notes', exit: 'suspend' });
