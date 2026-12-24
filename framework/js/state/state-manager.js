@@ -80,12 +80,29 @@ class StateManager {
         }
 
         lmsConnection.setupLifecycleHandlers();
+        this._markResumable();
 
         // Initialize xAPI service — no-op for SCORM drivers (they don't implement xAPI methods)
         xapiStatementService.initialize(lmsConnection.getDriver());
 
         logger.debug('[StateManager] LMS connection established');
         return true;
+    }
+
+    /**
+     * Asks the LMS to resume this attempt, from the start of the session. If the
+     * browser crashes no exit is reported, and without this the LMS starts the
+     * learner at the first slide although it holds their bookmark and answers.
+     * @private
+     */
+    _markResumable() {
+        try {
+            lmsConnection.setExitMode('suspend');
+        } catch (error) {
+            logger.warn(`[StateManager] LMS refused the exit mode at launch: ${error.message}`, {
+                domain: 'state', operation: 'initializeConnection'
+            });
+        }
     }
 
     // =================================================================

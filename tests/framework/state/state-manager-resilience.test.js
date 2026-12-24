@@ -44,6 +44,27 @@ function resetManager() {
     stateManager._domains.clearState();
 }
 
+describe('StateManager: a session that ends without an exit resumes', () => {
+    const connection = mocks.lmsConnection;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        Object.assign(connection, {
+            initialize: vi.fn().mockResolvedValue(true), setupLifecycleHandlers: vi.fn(), getDriver: vi.fn()
+        });
+    });
+
+    it('sets the exit mode to suspend at launch', async () => {
+        await stateManager.initializeConnection();
+        expect(connection.setExitMode.mock.calls).toEqual([['suspend']]);
+    });
+
+    it('starts the course when the LMS refuses the exit mode', async () => {
+        connection.setExitMode.mockImplementationOnce(() => { throw new Error('refused'); });
+        await expect(stateManager.initializeConnection()).resolves.toBe(true);
+    });
+});
+
 describe('StateManager: suspend_data overflow never blocks exit', () => {
     beforeEach(() => {
         vi.clearAllMocks();
