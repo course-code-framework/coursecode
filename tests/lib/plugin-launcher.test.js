@@ -45,11 +45,11 @@ describe('plugin launcher', () => {
         const options = fixture();
         expect(resolveLaunch({ ...options, env, platform: 'darwin', args: ['mcp'] })).toEqual({ command: 'npx', args: ['-y', `coursecode@${version}`, 'mcp'], cwd: options.cwd, shell: false });
     });
-    it('quotes arguments for the Windows npx shim', () => {
+    it('quotes arguments for the Windows npx shim without shell: true (DEP0190)', () => {
         const options = fixture();
-        const target = resolveLaunch({ ...options, env, platform: 'win32', args: ['create', 'My Course'] });
-        expect(target).toMatchObject({ command: 'npx', shell: true });
-        expect(target.args).toEqual(['-y', `coursecode@${version}`, 'create', '"My Course"']);
+        const target = resolveLaunch({ ...options, env: { ComSpec: 'C:\\Windows\\system32\\cmd.exe' }, platform: 'win32', args: ['create', 'My Course'] });
+        expect(target).toMatchObject({ command: 'C:\\Windows\\system32\\cmd.exe', shell: false, windowsVerbatimArguments: true });
+        expect(target.args).toEqual(['/d', '/s', '/c', `"npx -y coursecode@${version} create \"My Course\""`]);
     });
     it('uses the shell PWD when started inside the plugin install folder', () => {
         const options = fixture();

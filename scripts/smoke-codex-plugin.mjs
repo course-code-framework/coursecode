@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { resolveNpmCommand } from '../lib/npm-command.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -21,7 +22,8 @@ let transport;
 let previewLog = '';
 
 function run(command, args, cwd = temp) {
-    const result = spawnSync(command, args, { cwd, encoding: 'utf8', shell: process.platform === 'win32' && command === 'npm', maxBuffer: 20 * 1024 * 1024 });
+    const target = command === 'npm' ? resolveNpmCommand('npm', args) : { command, args, options: {} };
+    const result = spawnSync(target.command, target.args, { cwd, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024, ...target.options });
     if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed:\n${result.stdout}\n${result.stderr}`);
     return result.stdout;
 }

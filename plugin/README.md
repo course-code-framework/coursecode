@@ -4,9 +4,13 @@ Build LMS-ready e-learning courses (SCORM 1.2, SCORM 2004, cmi5, LTI 1.3) by des
 
 The plugin is optional. Every project created with `npx coursecode create` already includes the MCP settings, an `AGENTS.md`, and the four project-stage skills (outline, build-slides, review, publish), so any AI tool works without it; see the [Quick Start](https://github.com/course-code-framework/coursecode#quick-start). The plugin adds the tools in every folder, so your AI tool can create a course before a project exists, plus the `setup` and `new-course` skills and, in Claude Code, a Node.js check at session start.
 
+**Before you install it, know that projects the plugin creates depend on it.** They leave out `.mcp.json` and the project skills, because the plugin provides both. If you, or anyone you share the project with, opens one without the plugin, Claude Code has no CourseCode tools and no AI tool has the workflow skills until you run `npx coursecode agent-setup` in the project folder.
+
+**Use the plugin or a project's settings, not both.** Each starts its own CourseCode server, so with both, every tool and skill is listed twice. To fix duplicates, remove the project's copy (the `setup` skill offers to) or uninstall the plugin. See [Use One Connection Method](https://github.com/course-code-framework/coursecode/blob/main/framework/docs/USER_GUIDE.md#use-one-connection-method).
+
 ## Install
 
-Install it from this GitHub repository.
+Install it from this GitHub repository. Claude Code and Codex use different commands for the last step (`claude plugin install` and `codex plugin add`); both are correct.
 
 **Claude Code**
 
@@ -26,7 +30,7 @@ codex plugin add coursecode@coursecode
 
 After installing in Codex, start a new chat in your course folder and ask it to set up CourseCode Framework. See the [Codex setup and update guide](CODEX.md#install-from-github) for first-run checks, updates, and migration from an older local installation.
 
-**Other AI tools.** You don't need a plugin. Projects created with `coursecode create` include MCP settings for Claude Code, Codex, Cursor, and VS Code, an `AGENTS.md` with the workflow, and the workflow skills. For any other MCP client, run `coursecode mcp`. See [Connecting AI with MCP](https://github.com/course-code-framework/coursecode/blob/main/framework/docs/USER_GUIDE.md#connecting-ai-with-mcp).
+**Other AI tools.** You don't need a plugin. Projects created with `npx coursecode create` include MCP settings for Claude Code, Codex, Cursor, and VS Code, an `AGENTS.md` with the workflow, and the workflow skills. For any other MCP client, configure it to run `npx -y coursecode mcp` from the course folder (or set `COURSECODE_PROJECT_DIR` to it). See [Advanced Setup: Connecting Other Tools](https://github.com/course-code-framework/coursecode/blob/main/framework/docs/USER_GUIDE.md#advanced-setup-connecting-other-tools).
 
 ## Requirements
 
@@ -48,7 +52,7 @@ Start Claude Code or Codex in an empty folder (or an existing CourseCode project
 | `/coursecode:review` | Tests every slide at desktop and mobile sizes, answers each interaction, and reports issues |
 | `/coursecode:publish` | Builds an LMS ZIP, exports a shareable preview or single HTML file, or deploys to CourseCode Cloud (optional) |
 
-The preview runs at http://localhost:4173, so you can watch the course change as the AI works.
+The AI tool starts the preview as a background process (`npx coursecode preview`; the MCP server never starts it), and it runs at http://localhost:4173, so you can watch the course change as the AI works.
 
 ## What's included
 

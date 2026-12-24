@@ -18,7 +18,7 @@ Framework documentation lives at [coursecodeframework.com/docs](https://courseco
 
 ## Features
 
-- **Works with your AI tool**: Every new project includes MCP settings and workflow skills for Claude Code, Codex, Cursor, and VS Code. Any other MCP client can run `coursecode mcp`, and an optional plugin is available for Claude Code and Codex
+- **Works with your AI tool**: Every new project includes MCP settings and workflow skills for Claude Code, Codex, Cursor, and VS Code. Any other MCP client can run `npx -y coursecode mcp` from the course folder, and an optional plugin is available for Claude Code and Codex
 - **No coding required to start**: Describe what you want and let AI help build slides, interactions, and structure
 - **Course modernization**: Use existing SCORM courses, PowerPoints, PDFs, Word docs, scripts, and SME notes as source material for upgraded courses
 - **LMS integration**: SCORM 1.2, SCORM 2004, and cmi5 packaging, plus an LTI 1.3 browser contract for trusted server-backed launches
@@ -35,7 +35,9 @@ Framework documentation lives at [coursecodeframework.com/docs](https://courseco
 
 ## Quick Start
 
-You need [Node.js](https://nodejs.org/) 22.15 or later and an AI tool that can run commands, such as Claude Code, Codex, Cursor, or VS Code with GitHub Copilot. Your AI tool can install Node.js for you.
+Create a project, restart your AI tool in that folder, and you're done. The CourseCode tools come with the project, so there's nothing to install globally.
+
+You need [Node.js](https://nodejs.org/) 22.15 or later and an AI tool that can run commands, such as Claude Code, Codex, Cursor, or VS Code with GitHub Copilot. Your AI tool can install Node.js for you. CourseCode connects to your AI tool through MCP (Model Context Protocol), a standard way for an AI tool to use programs on your computer, so it can preview, screenshot, and test the course it builds.
 
 1. Create an empty folder for your course and start your AI tool in it.
 2. Paste this:
@@ -44,11 +46,15 @@ You need [Node.js](https://nodejs.org/) 22.15 or later and an AI tool that can r
    Set up a CourseCode Framework course in this folder. Check that Node.js 22.15 or later is installed and help me install it if it isn't. Then run `npx coursecode@latest create .` and tell me what to do next.
    ```
 
-3. When it's done, quit your AI tool and start it again in the same folder so it loads the CourseCode tools. Claude Code asks once to approve the `coursecode` server; Codex asks you to trust the folder.
-4. Describe the course you want.
+3. When it's done, quit your AI tool and start it again in the same folder so it loads the CourseCode tools. Claude Code asks once to approve the `coursecode` server; Codex asks you to trust the folder. Either way, you're allowing your AI tool to run the CourseCode program the project installed on your computer.
+4. Describe the course you want. Your AI tool runs `npx coursecode preview` in the background so you can watch the course at `http://localhost:4173` (or run it yourself in a terminal).
 5. When the course is ready, ask your AI tool to export it for your LMS (SCORM 1.2, SCORM 2004, cmi5, or LTI 1.3), or to deploy it to [CourseCode Cloud](https://coursecodecloud.com) for hosting, share links, and analytics. Cloud is optional.
 
-The project includes MCP settings for Claude Code, Codex, Cursor, and VS Code, an `AGENTS.md` with the authoring workflow, and four workflow skills (outline, build slides, review, publish). Nothing else needs installing, and no account is required.
+The project includes MCP settings for Claude Code, Codex, Cursor, and VS Code, an `AGENTS.md` (instructions AI tools read when they start in the folder) with the authoring workflow, and four workflow skills (step-by-step instructions for outlining, building slides, reviewing, and publishing). Nothing else needs installing, and no account is required.
+
+### How do I know it's working?
+
+In Claude Code, run `/mcp` and look for `coursecode`. In any AI tool, you can ask "What stage is this course at?" It should answer by calling the `coursecode_workflow_status` tool. If it doesn't, see [Troubleshooting](framework/docs/USER_GUIDE.md#troubleshooting).
 
 ### Without an AI tool
 
@@ -60,9 +66,11 @@ npx coursecode preview
 
 Open `http://localhost:4173` to view and edit your course. The example course included with every new project is a complete guide to using CourseCode.
 
-### Claude Code and Codex plugin (optional)
+### Advanced setup
 
-The plugin runs the CourseCode tools in every folder, so your AI tool can start a course before a project exists. You don't need it, because projects already include the tools and skills. Install it from this repository:
+You don't need anything here to get started. The [User Guide](framework/docs/USER_GUIDE.md#advanced-setup-connecting-other-tools) covers manual settings for other AI tools (Claude Desktop and any other MCP client), a global Codex server, and `COURSECODE_PROJECT_DIR`.
+
+**Claude Code and Codex plugin (optional).** The plugin runs the CourseCode tools in every folder, so your AI tool can start a course before a project exists. Projects already include the tools and skills, so you don't need it. Install it from this repository (the two tools really do use different commands):
 
 ```bash
 # Claude Code
@@ -74,17 +82,15 @@ codex plugin marketplace add course-code-framework/coursecode
 codex plugin add coursecode@coursecode
 ```
 
-See [plugin/README.md](plugin/README.md). Start with the [User Guide](framework/docs/USER_GUIDE.md) for a complete walkthrough.
+Projects created with the plugin leave out `.mcp.json` and the project skills. If you open one without the plugin, Claude Code has no CourseCode tools and no AI tool has the workflow skills until you run `npx coursecode agent-setup` in the project folder. Use the plugin or the project settings, not both, or every tool is listed twice; see [Use One Connection Method](framework/docs/USER_GUIDE.md#use-one-connection-method). More in [plugin/README.md](plugin/README.md).
+
+Start with the [User Guide](framework/docs/USER_GUIDE.md) for a complete walkthrough.
 
 ---
 
 ## Requirements
 
-[Node.js](https://nodejs.org/) 22.15 or later. You can run every command through `npx coursecode`, or install the CLI globally for the shorter `coursecode` command used in the rest of this guide:
-
-```bash
-npm install -g coursecode
-```
+[Node.js](https://nodejs.org/) 22.15 or later. Every command runs through `npx coursecode`, which uses the CourseCode version in your project. If you'd rather type the shorter `coursecode`, you can optionally install the CLI globally with `npm install -g coursecode`.
 
 Learner courses support Chrome 111+, Edge 111+, Firefox 114+, and Safari 16.4+. SCORM compatibility describes LMS communication and packaging; it does not imply Internet Explorer support.
 
@@ -100,13 +106,15 @@ Also recommended:
 
 CourseCode includes a built-in [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server. When your AI tool supports MCP, it connects directly to your course project, so you don't have to paste files into a chat.
 
-New projects already include MCP settings for Claude Code (`.mcp.json`), Codex (`.codex/config.toml`), Cursor (`.cursor/mcp.json`), and VS Code (`.vscode/mcp.json`), plus workflow skills in `.claude/skills/` and `.agents/skills/`. To add them to an existing project, run `coursecode agent-setup`. Any other MCP client can start the server with:
+New projects already include MCP settings for Claude Code (`.mcp.json`), Codex (`.codex/config.toml`), Cursor (`.cursor/mcp.json`), and VS Code (`.vscode/mcp.json`), plus workflow skills in `.claude/skills/` and `.agents/skills/`. They run the project's own CourseCode (`node node_modules/coursecode/bin/cli.js mcp`), so no global install is needed. To add them to an existing project, run `npx coursecode agent-setup`.
+
+Any other MCP client can start the server from the course folder with:
 
 ```bash
-coursecode mcp
+npx -y coursecode mcp
 ```
 
-Run from a global install or `npx`, the server hands off to the project's own CourseCode version.
+Inside a project, the server hands off to the project's own CourseCode version. If your client starts servers in a different folder, set `COURSECODE_PROJECT_DIR` to the course folder.
 
 With MCP, your AI can:
 - **Preview and screenshot** slides to verify layout and design
@@ -115,7 +123,7 @@ With MCP, your AI can:
 - **Browse the component catalog** to discover available UI elements
 - **Read course state** including engagement, scoring, and LMS data
 
-See the [User Guide](framework/docs/USER_GUIDE.md#connecting-ai-with-mcp) for setup instructions.
+See [Connecting AI with MCP](framework/docs/USER_GUIDE.md#connecting-ai-with-mcp) in the User Guide for details, and [Advanced Setup](framework/docs/USER_GUIDE.md#advanced-setup-connecting-other-tools) for other AI tools.
 
 ---
 
@@ -173,7 +181,7 @@ Four steps to go from source materials to a course ready for your LMS.
 Place existing content (PDFs, Word docs, PowerPoints) in `course/references/`, then run:
 
 ```bash
-coursecode convert
+npx coursecode convert
 ```
 
 Converts to markdown in `course/references/converted/`. Skip this step if starting from scratch.
@@ -197,7 +205,7 @@ Ask your AI to build slides from your approved outline.
 ### Step 4: Preview, Iterate, and Export
 
 ```bash
-coursecode preview
+npx coursecode preview
 ```
 
 The preview server provides:
@@ -211,8 +219,8 @@ The preview server provides:
 When it's ready, build a package and upload it to your LMS. The ZIP is written to your project folder:
 
 ```bash
-coursecode build                    # cmi5 (default)
-coursecode build --format scorm1.2  # or scorm2004, lti
+npx coursecode build                    # cmi5 (default)
+npx coursecode build --format scorm1.2  # or scorm2004, lti
 ```
 
 Other ways to share it:
@@ -220,16 +228,16 @@ Other ways to share it:
 - **One file, no server:** a portable HTML course that recipients open by double-clicking. Progress is saved in that browser only.
 
   ```bash
-  coursecode export html
+  npx coursecode export html
   ```
 
 - **Review site:** a static copy of the preview for GitHub Pages, Netlify, or any static host.
 
   ```bash
-  coursecode preview --export
+  npx coursecode preview --export
   ```
 
-- **Hosted delivery (optional):** [CourseCode Cloud](https://coursecodecloud.com) is a paid hosting service for CourseCode courses. `coursecode deploy` uploads one build; Cloud then serves it, provides a shareable preview link, and generates any LMS format on demand. See [CourseCode Cloud](framework/docs/USER_GUIDE.md#coursecode-cloud-optional) in the user guide.
+- **Hosted delivery (optional):** [CourseCode Cloud](https://coursecodecloud.com) is a paid hosting service for CourseCode courses. `npx coursecode deploy` uploads one build; Cloud then serves it, provides a shareable preview link, and generates any LMS format on demand. See [CourseCode Cloud](framework/docs/USER_GUIDE.md#coursecode-cloud-optional) in the user guide.
 
 ---
 
@@ -237,19 +245,19 @@ Other ways to share it:
 
 | Command | Description |
 |---------|-------------|
-| `coursecode create <name>` | Create a new course project; `create .` derives a title-cased course title and hyphenated npm name from the current folder |
-| `coursecode init [name]` | Initialize the current directory, optionally with a course title |
-| `coursecode preview` | Preview your course locally |
-| `coursecode export html` | Create one shareable course file that opens without an LMS or server |
-| `coursecode convert` | Convert PDFs, Word, PowerPoint to markdown |
-| `coursecode mcp` | Start the MCP server for AI integration |
-| `coursecode agent-setup` | Add MCP settings, `AGENTS.md`, and workflow skills for Claude Code, Codex, Cursor, and VS Code to an existing project |
-| `coursecode lint` | Validate course structure and content |
-| `coursecode build` | Build a package for LMS upload |
-| `coursecode narration` | Generate audio narration from text |
-| `coursecode deploy` | Upload a build to CourseCode Cloud (optional; `deployments`, `promote`, and `preview-link` manage it) |
+| `npx coursecode create <name>` | Create a new course project; `create .` derives a title-cased course title and hyphenated npm name from the current folder |
+| `npx coursecode init [name]` | Initialize the current directory, optionally with a course title |
+| `npx coursecode preview` | Preview your course locally |
+| `npx coursecode export html` | Create one shareable course file that opens without an LMS or server |
+| `npx coursecode convert` | Convert PDFs, Word, PowerPoint to markdown |
+| `npx coursecode mcp` | Start the MCP server for AI integration |
+| `npx coursecode agent-setup` | Add MCP settings, `AGENTS.md`, and workflow skills for Claude Code, Codex, Cursor, and VS Code to an existing project |
+| `npx coursecode lint` | Validate course structure and content |
+| `npx coursecode build` | Build a package for LMS upload |
+| `npx coursecode narration` | Generate audio narration from text |
+| `npx coursecode deploy` | Upload a build to CourseCode Cloud (optional; `deployments`, `promote`, and `preview-link` manage it) |
 
-For the full command list and sharing options, see the [User Guide](framework/docs/USER_GUIDE.md#exporting-and-sharing) or run `coursecode --help`.
+For the full command list and sharing options, see the [User Guide](framework/docs/USER_GUIDE.md#exporting-and-sharing) or run `npx coursecode --help`.
 
 ---
 
