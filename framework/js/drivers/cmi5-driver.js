@@ -394,6 +394,15 @@ export class Cmi5Driver extends HttpDriverBase {
         }
     }
 
+    /**
+     * Sends a Failed that waits for the end of the session, before a course
+     * restart erases it. A restart ends the session.
+     */
+    async reportHeldResult() {
+        if (this._mock) return;
+        await this._tryTwice(() => this._flushOutcomeStatements({ final: true }), 'outcome statements');
+    }
+
     /** Learns about attempts from courses that have no scoring configured. */
     _connectLearnerEvents() {
         eventBus.off('assessment:submitted', this._onAssessmentSubmitted);

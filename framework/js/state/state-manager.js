@@ -192,6 +192,9 @@ class StateManager {
 
         logger.debug('[StateManager] Resetting learner progress for course restart');
 
+        // The failed attempt that led to the restart still counts
+        await lmsConnection.reportHeldResult();
+
         // Native CMI arrays are append-only and cannot be deleted, but their
         // objective status can be returned to a neutral state. Historical
         // interaction rows remain as an LMS audit trail and no longer affect

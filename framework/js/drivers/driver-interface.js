@@ -25,6 +25,7 @@
  * @property {function(): Promise<boolean>} initialize - Initialize connection
  * @property {function(): Promise<boolean>} terminate - Terminate connection
  * @property {function(): Promise<boolean>} commit - Commit buffered writes
+ * @property {function(): Promise<void>} [reportHeldResult] - Report a result held back until the session ends
  * @property {function(): DriverCapabilities} getCapabilities - Declare format capabilities
  * @property {function(): 'standalone'|'scorm2004'|'scorm1.2'|'cmi5'|'lti'} getFormat - Get format identifier
  * @property {function(): boolean} isConnected - Check if driver is connected

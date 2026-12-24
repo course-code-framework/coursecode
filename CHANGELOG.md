@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **cmi5 over plain HTTP:** Closing the tab now ends the session and keeps the result.
 - **cmi5 results are not sent twice** when the LMS stored a result but its answer was lost, or when the learner closed the tab right after finishing.
 - **cmi5 when the tab closes:** Progress is saved before the session ends, so an LMS can't refuse it.
-- **cmi5 reload and restart:** Reloading the page tells the learner to launch the course again. Restart Course returns to the LMS, and the next launch starts over. Before, both ended in an initialization error.
+- **cmi5 reload and restart:** Reloading the page tells the learner to launch the course again. Restart Course returns to the LMS, and the next launch starts over; the failed attempt is reported first. Before, both ended in an initialization error.
 - **cmi5 answers** are sent in order, and together after an exam instead of one request per question.
 
 ## [0.6.0] - 2026-12-24
