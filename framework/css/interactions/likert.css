@@ -50,6 +50,11 @@
   min-width: 600px; /* Ensure readable width on small screens */
 }
 
+/* The completion dialog is narrower than 600px; show all five stars in it */
+#completion-rating-container .likert-table {
+  min-width: 0;
+}
+
 .likert-table th,
 .likert-table td {
   padding: var(--space-3) var(--space-4);

@@ -393,6 +393,7 @@ function _initCompletionModal() {
     // Create the likert interaction
     activeRatingInteraction = createLikertQuestion({
         id: 'course-rating',
+        controlled: true, // Complete & Exit reports the rating, once
         prompt: 'How would you rate this course?',
         scale: [
             { value: '1', text: '1 Star' },
