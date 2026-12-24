@@ -15,6 +15,7 @@
  * @property {boolean} supportsEmergencySave - Has sendBeacon fallback for page unload
  * @property {number} maxSuspendDataBytes - Max suspend_data size (0 = unlimited)
  * @property {boolean} asyncCommit - Whether commit() is async (HTTP-based)
+ * @property {boolean} [isSingleUseLaunch] - The page cannot be reloaded: the LMS accepts its launch URL once
  */
 
 /**

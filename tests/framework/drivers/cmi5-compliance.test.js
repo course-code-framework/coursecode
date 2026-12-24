@@ -207,6 +207,11 @@ describe('cmi5 production initialization contract', () => {
         expect(networkFailure.message).not.toContain('secret=value');
     });
 
+    it('tells the learner to launch again when the fetch URL gives no token, as after a page reload', () => {
+        const refused = { message: 'Request failed with status code 400', response: { status: 400 } };
+        expect(classifyCmi5InitializationError(refused, { isTokenRefused: true })).toMatchObject({ category: 'session_expired', userFacing: true });
+    });
+
     it('only classifies explicit token-expiry responses as expired sessions', () => {
         expect(classifyCmi5InitializationError({
             message: 'The cmi5 fetch token has expired',

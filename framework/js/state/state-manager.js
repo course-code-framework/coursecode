@@ -344,6 +344,11 @@ class StateManager {
         return await this.terminate();
     }
 
+    /** Whether the course can start over by reloading the page. In cmi5 the learner must launch it again. */
+    canReload() {
+        return !lmsConnection.getCapabilities().isSingleUseLaunch;
+    }
+
     /**
      * Exits with 'normal' status (course is finished).
      */

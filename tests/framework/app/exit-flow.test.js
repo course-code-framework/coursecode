@@ -27,7 +27,8 @@ const mocks = vi.hoisted(() => ({
         flush: vi.fn(),
         exitCourseWithSuspend: vi.fn(),
         exitCourseComplete: vi.fn(),
-        clearAllData: vi.fn()
+        clearAllData: vi.fn(),
+        canReload: vi.fn(() => true)
     }
 }));
 
@@ -135,6 +136,14 @@ it('restarting marks the reload as intentional so the browser does not warn', as
     mocks.stateManager.clearAllData.mockResolvedValue();
     await AppActions.restartCourse(); // jsdom ignores reload()
     expect(AppState.isExitIntentional()).toBe(true);
+    expect(mocks.stateManager.exitCourseWithSuspend).not.toHaveBeenCalled();
+});
+
+it('restarting returns to the LMS when the launch URL works only once (cmi5)', async () => {
+    mocks.stateManager.canReload.mockReturnValueOnce(false);
+    await AppActions.restartCourse();
+    expect(mocks.stateManager.clearAllData).toHaveBeenCalled();
+    expect(locks).toEqual([{ completed: false }]);
 });
 
 describe('completion', () => {

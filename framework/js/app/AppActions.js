@@ -190,13 +190,17 @@ export async function checkCompletion() {
 
     let successStatus = 'unknown';
     if (assessmentsRequiringPass.length > 0) {
-        const allPassed = assessmentsRequiringPass.every(s =>
-            AssessmentManager.meetsCompletionRequirements(
-                AssessmentManager.resolveAssessmentId(s),
-                { requirePass: true }
-            )
+        const meets = (slide, requirement) => AssessmentManager.meetsCompletionRequirements(
+            AssessmentManager.resolveAssessmentId(slide),
+            { [requirement]: true }
         );
-        successStatus = allPassed ? 'passed' : 'failed';
+        const notPassed = assessmentsRequiringPass.filter(s => !meets(s, 'requirePass'));
+        if (notPassed.length === 0) {
+            successStatus = 'passed';
+        } else if (completionStatus === 'completed' || notPassed.some(s => meets(s, 'requireSubmission'))) {
+            successStatus = 'failed';
+        }
+        // Otherwise the learner has only opened the assessment: no result yet
         // Note: Course score reporting is handled by ScoreManager (configure in course-config.js)
     } else if (completionStatus === 'completed') {
         // If the course is completed and no assessments required passing, then success is 'passed'.
@@ -481,10 +485,17 @@ export async function restartCourse() {
         // Clear all suspend data
         await stateManager.clearAllData();
 
-        // Reload the page to reinitialize from scratch
         // The beforeunload guard must not trigger since we're explicitly restarting
         setExitFlag();
-        window.location.reload();
+        if (stateManager.canReload()) {
+            // Reload the page to reinitialize from scratch
+            window.location.reload();
+        } else if (await stateManager.exitCourseWithSuspend()) {
+            // Back to the LMS: the next launch starts from the first slide
+            eventBus.emit('ui:lockCourseForExit', { completed: false });
+        } else {
+            _handleExitFailure();
+        }
     } catch (error) {
         logger.error(`Failed to restart course: ${error.message}`, { domain: 'app', operation: 'restartCourse', stack: error.stack });
         throw error;
