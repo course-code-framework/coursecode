@@ -215,6 +215,30 @@ describe('LMS records', () => {
         });
     });
 
+    it('multiple choice with several answers', () => {
+        const view = visit(createMultipleChoiceQuestion, {
+            id: 'mc', prompt: 'Pick', multiple: true,
+            choices: [{ value: 'a', text: 'A', correct: true }, { value: 'b', text: 'B' }, { value: 'c', text: 'C', correct: true }]
+        });
+        view.question.setResponse(['a', 'b']);
+        check(view);
+        expect(lastRecord()).toMatchObject({
+            type: 'choice', learner_response: 'a[,]b', correct_responses: ['a[,]c'], result: 'incorrect'
+        });
+    });
+
+    it('fill-in reports the text of each blank, and the first accepted answer', () => {
+        const view = visit(createFillInQuestion, {
+            id: 'fi', prompt: 'Fill in',
+            blanks: { one: { label: 'One', correct: ['café', 'cafe'] }, two: { label: 'Two', correct: 'tea' } }
+        });
+        view.question.setResponse({ fi_one: 'cafe', fi_two: 'milk' });
+        check(view);
+        expect(lastRecord()).toMatchObject({
+            type: 'fill-in', learner_response: 'cafe[,]milk', correct_responses: ['café[,]tea'], result: 'incorrect'
+        });
+    });
+
     it('likert keeps every statement of a multi-statement question', () => {
         const view = visit(createLikertQuestion, { ...likert, correctAnswers: { q1: 2, q2: 1 } });
         view.$('input[data-question-id="q1"][value="2"]').checked = true;

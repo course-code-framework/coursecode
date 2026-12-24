@@ -150,8 +150,11 @@ export function formatLearnerResponseForScorm(interactionType, response) {
         case 'long-fill-in':
             // Plain text string
             if (typeof response === 'object') {
-                // fill-in might return {blankId: answer} - join values
-                const values = Object.values(response).filter(v => v !== null && v !== undefined);
+                // fill-in might return {blankId: answer} - join values. A blank with
+                // several accepted answers is described by the first
+                const values = Object.values(response)
+                    .map(value => (Array.isArray(value) ? value[0] : value))
+                    .filter(v => v !== null && v !== undefined);
                 return values.join('[,]');
             }
             return String(response);
@@ -233,6 +236,12 @@ export function serializeInteractionForScorm12(interaction) {
         ? interaction.type
         : 'fill-in';
 
+    // CMIString values in SCORM 1.2 are ASCII. Escape non-ASCII code units
+    // instead of submitting an invalid value that strict LMSs reject.
+    const toAscii = value => String(value).replace(/[^\x00-\x7F]/g, char =>
+        `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`
+    );
+
     const convertResponse = value => {
         if (value === null || value === undefined) return '';
         let serialized = String(value);
@@ -244,7 +253,7 @@ export function serializeInteractionForScorm12(interaction) {
             return '';
         }
 
-        if (interaction.type === 'choice' || interaction.type === 'sequencing') {
+        if (['choice', 'sequencing', 'fill-in', 'long-fill-in'].includes(interaction.type)) {
             serialized = serialized.replaceAll('[,]', ',');
         } else if (interaction.type === 'matching') {
             serialized = serialized.replaceAll('[.]', '.').replaceAll('[,]', ',');
@@ -252,11 +261,7 @@ export function serializeInteractionForScorm12(interaction) {
             serialized = serialized.replaceAll('[:]', ':');
         }
 
-        // CMIString values in SCORM 1.2 are ASCII. Escape non-ASCII code units
-        // instead of submitting an invalid value that strict LMSs reject.
-        return serialized.replace(/[^\x00-\x7F]/g, char =>
-            `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`
-        );
+        return toAscii(serialized);
     };
 
     // Strict 1.2 LMSs reject CMIFeedback values over 255 characters, which
@@ -269,7 +274,7 @@ export function serializeInteractionForScorm12(interaction) {
 
     return {
         ...interaction,
-        id: convertResponse(interaction.id),
+        id: toAscii(interaction.id),
         type,
         learner_response: convertFeedback(interaction.learner_response),
         result,
@@ -279,7 +284,7 @@ export function serializeInteractionForScorm12(interaction) {
             }
             return convertFeedback(item);
         }),
-        objectives: interaction.objectives?.map(convertResponse)
+        objectives: interaction.objectives?.map(toAscii)
     };
 }
 
