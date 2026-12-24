@@ -3,6 +3,7 @@ import globals from 'globals';
 export default [
     {
         ignores: [
+            'tests/lms/.work/**',
             'dist/**',
             'framework/dist/**',
             'node_modules/**',

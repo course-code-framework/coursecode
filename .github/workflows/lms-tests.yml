@@ -1,0 +1,90 @@
+name: LMS Tests
+
+# Runs a course in real LMSs and checks what they recorded. See tests/lms/README.md.
+on:
+  pull_request:
+    paths: &paths
+      - '.github/workflows/lms-tests.yml'
+      - 'tests/lms/**'
+      - 'tests/vitest.lms.config.js'
+      - 'framework/js/drivers/**'
+      - 'framework/js/state/**'
+      - 'framework/js/app/**'
+      - 'framework/js/assessment/**'
+      - 'framework/js/managers/**'
+      - 'framework/js/navigation/**'
+      - 'framework/js/validation/**'
+      - 'framework/js/vendor/**'
+      - 'lib/build*.js'
+      - 'lib/manifest/**'
+      - 'schemas/**'
+      - 'template/vite.config.js'
+      - 'package-lock.json'
+  push:
+    branches: [main, test/real-lms-scorm]
+    paths: *paths
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lms-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  moodle:
+    name: Moodle SCORM 1.2 (${{ matrix.limits }} limits)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - limits: default
+            standard: 0
+          - limits: standard
+            standard: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the course packages
+        run: node tests/lms/build-course.js scorm1.2
+
+      - name: Install Moodle
+        run: tests/lms/moodle/install.sh
+        env:
+          MOODLE_SCORM_STANDARD: ${{ matrix.standard }}
+
+      - name: Test
+        run: npm run test:lms
+        env:
+          LMS: moodle
+
+      - name: Collect LMS logs
+        if: failure()
+        run: |
+          mkdir -p tests/lms/.work/artifacts
+          docker compose --file tests/lms/moodle/compose.yml logs --timestamps > tests/lms/.work/artifacts/lms.log
+
+      - name: Upload screenshots, logs and packages
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: moodle-${{ matrix.limits }}
+          path: |
+            tests/lms/.work/artifacts
+            tests/lms/.work/packages
+          include-hidden-files: true
