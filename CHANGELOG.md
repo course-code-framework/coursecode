@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Resume after a crash:** If the browser crashed, lost power or was closed by the system, SCORM LMSs restarted the learner at the first slide although their progress was saved. The course now asks to resume from launch. The same fixes a reload that loads faster than the LMS saves.
+- **True/false questions in SCORM 1.2** were reported with an empty ID, so LMSs rejected or misfiled them.
+- **Practice questions with several answers:** Multi-select and fill-in answers were reported as raw JSON. They now use the format of their type, such as `mars[,]venus` (`mars,venus` in SCORM 1.2).
+- **Several learner comments in SCORM 1.2** ran together in LMSs that append them, such as Moodle. Each now starts on a new line.
+- **Course rating:** The completion dialog had a Check Answer button that reported the rating twice, and hid the fifth star.
+
 ## [0.6.0] - 2026-12-24
 
 ### Changed
