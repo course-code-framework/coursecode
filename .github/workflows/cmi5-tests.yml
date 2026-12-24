@@ -15,7 +15,7 @@ on:
       - '.github/workflows/cmi5-tests.yml'
       - '!framework/docs/**'
   push:
-    branches: [main, 'test/real-lms-cmi5']
+    branches: [main]
   schedule:
     - cron: '23 6 * * *'
   workflow_dispatch:
