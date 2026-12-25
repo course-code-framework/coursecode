@@ -1,9 +1,10 @@
 name: Release
 
 # Pushing a vX.Y.Z tag on main publishes that version to npm, then lists its MCP
-# server (server.json) in the MCP Registry. Both trust GitHub OIDC, so there are
-# no secrets. npm trusts this file by name: if you rename it, update the trusted
-# publisher in the npm package settings.
+# server (server.json) in the MCP Registry and adds a GitHub release with its
+# changelog. npm and the registry trust GitHub OIDC, so there are no secrets. npm
+# trusts this file by name: if you rename it, update the trusted publisher in the
+# npm package settings.
 on:
   push:
     tags:
@@ -69,6 +70,26 @@ jobs:
           else
             npm publish --ignore-scripts
           fi
+
+  github-release:
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Add the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME already has a release"
+            exit 0
+          fi
+          node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
 
   mcp-registry:
     needs: npm

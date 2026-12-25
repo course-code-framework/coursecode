@@ -1,6 +1,6 @@
 # AGENTS.md — CourseCode Framework
 
-Open-source course runtime, `coursecode` CLI, preview stub player, LMS packaging, and MCP tools. Published to npm as `coursecode`; CourseCode Desktop and CourseCode Cloud consume the published package.
+Open-source course runtime, `coursecode` CLI, preview stub player, LMS packaging, and MCP tools. Published to npm as `coursecode`; CourseCode Cloud consumes the published package.
 
 **Full reference:** `framework/docs/FRAMEWORK_GUIDE.md` (written for agents developing the framework). Read the relevant section before changing drivers, state, build/packaging, linters, components, or MCP tools. It is long; read it on demand rather than all at once.
 
@@ -26,7 +26,7 @@ Use npm (CI runs `npm ci`). Node 22.15+.
 
 Before merging responsive/layout changes, also run `npm run smoke:responsive -- --profile=expanded`.
 
-A release bumps the version in `package.json`, `package-lock.json`, `framework/version.json`, both plugin manifests, the launcher's `FALLBACK_VERSION`, and both versions in `server.json` (`tests/lib/plugin-manifests.test.js` checks they match). Merge it to `main`, then push the `vX.Y.Z` tag: `.github/workflows/release.yml` runs the prerelease checks, publishes to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers) and updates the [MCP Registry](https://registry.modelcontextprotocol.io) listing. It needs no tokens. npm trusts the workflow by file name. If a job fails, re-run it: a version already on npm is skipped. A local `mcp-publisher login github` can't publish under the organization namespace.
+A release bumps the version in `package.json`, `package-lock.json`, `framework/version.json`, both plugin manifests, the launcher's `FALLBACK_VERSION`, and both versions in `server.json` (`tests/lib/plugin-manifests.test.js` checks they match). Merge it to `main`, then push the `vX.Y.Z` tag: `.github/workflows/release.yml` runs the prerelease checks, publishes to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers), updates the [MCP Registry](https://registry.modelcontextprotocol.io) listing, and adds a GitHub release with that version's `CHANGELOG.md` section. It needs no tokens. npm trusts the workflow by file name. If a job fails, re-run it: a version already on npm is skipped. A local `mcp-publisher login github` can't publish under the organization namespace.
 
 ## Repo Layout: Two Contexts
 
